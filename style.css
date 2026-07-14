@@ -1166,6 +1166,7 @@ select:focus {
   font-weight: 900;
   line-height: 1.25;
   text-align: right;
+  white-space: pre-line;
 }
 
 .result-cart-count {
@@ -1394,6 +1395,7 @@ select:focus {
   line-height: 1.35;
   overflow-wrap: anywhere;
   text-align: right;
+  white-space: pre-line;
 }
 
 .order-modal-panel {
@@ -1557,6 +1559,7 @@ select:focus {
   line-height: 1.25;
   overflow-wrap: anywhere;
   text-align: right;
+  white-space: pre-line;
 }
 
 .order-quantity-controls {
@@ -1725,11 +1728,37 @@ select:focus {
   font-weight: 800;
 }
 
-.note-sheet p:last-child {
-  margin-bottom: 0;
+.note-text {
+  display: grid;
+  gap: 12px;
   color: var(--text-main);
   font-size: 15px;
   line-height: 1.6;
+}
+
+.note-text p {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.note-price-reference {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.note-price-reference .material-symbols-outlined {
+  flex: 0 0 auto;
+  color: var(--primary-color);
+  font-size: 24px;
+  font-variation-settings: "FILL" 0, "wght" 500, "GRAD" 0, "opsz" 24;
+  line-height: 1;
+}
+
+.note-price-value {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 .note-close-button {

@@ -76,12 +76,16 @@ const MENU_SCHEMA = {
             type: "string",
             description: "The visible price copied exactly from the menu, or an empty string.",
           },
+          priceDisplay: {
+            type: "string",
+            description: "A readable display version derived only from the price field, or an empty string.",
+          },
           note: {
             type: "string",
-            description: "English note about uncertainty, truncation, inference, or readability issues.",
+            description: "English note only for OCR, visibility, or extraction uncertainty.",
           },
         },
-        required: ["translatedText", "originalText", "price", "note"],
+        required: ["translatedText", "originalText", "price", "priceDisplay", "note"],
       },
     },
   },
@@ -1193,6 +1197,7 @@ function restoreCartSnapshotItem(item, entriesById) {
     originalText: matchingResult.originalText || item.originalText || "",
     translatedText: matchingResult.translatedText || item.translatedText || "",
     price: matchingResult.price || item.price || "",
+    priceDisplay: matchingResult.priceDisplay || item.priceDisplay || matchingResult.price || item.price || "",
     quantity,
   };
 }
@@ -1213,6 +1218,7 @@ function serializeCartSnapshotItem(item) {
     originalText: item.originalText,
     translatedText: item.translatedText,
     price: item.price,
+    priceDisplay: item.priceDisplay,
     quantity: item.quantity,
   };
 }
@@ -1535,14 +1541,16 @@ function renderResults() {
     const side = document.createElement("div");
     side.className = "result-side";
 
+    const displayPrice = getDisplayPrice(item);
     const price = document.createElement("div");
     price.className = "result-price";
-    price.textContent = item.price || "";
-    price.setAttribute("aria-label", item.price ? `Price: ${item.price}` : "No price");
+    price.textContent = formatPriceDisplayForUi(displayPrice);
+    price.setAttribute("aria-label", displayPrice ? `Price: ${displayPrice}` : "No price");
     side.append(price);
 
+    const itemNoteText = getItemNoteText(item);
     const iconRow = document.createElement("div");
-    iconRow.className = `result-icon-row${item.note ? " has-note" : ""}`;
+    iconRow.className = `result-icon-row${itemNoteText ? " has-note" : ""}`;
 
     if (cartItem) {
       const count = document.createElement("div");
@@ -1556,7 +1564,7 @@ function renderResults() {
       iconRow.append(imageSearchButton);
     }
 
-    if (item.note) {
+    if (itemNoteText) {
       const noteButton = document.createElement("button");
       noteButton.type = "button";
       noteButton.className = "note-info-button";
@@ -1908,7 +1916,7 @@ function openImageSearch(query) {
 
 function openNote(item) {
   elements.noteTitle.textContent = item.translatedText || item.originalText || "Menu item note";
-  elements.noteText.textContent = item.note;
+  renderNoteContent(item);
   elements.noteOverlay.hidden = false;
   elements.noteCloseButton.focus();
 }
@@ -1966,6 +1974,7 @@ function createCartItem(item, imageId, itemKey = createCartItemKey(item, imageId
     originalText: item.originalText || "",
     translatedText: item.translatedText || "",
     price: item.price || "",
+    priceDisplay: getDisplayPrice(item),
     quantity: 1,
   };
 }
@@ -2022,11 +2031,68 @@ function hasActiveResultItems() {
   return (getActiveEntry()?.results.length || 0) > 0;
 }
 
+function getDisplayPrice(item) {
+  return stringifyField(item?.priceDisplay) || stringifyField(item?.price);
+}
+
+function formatPriceDisplayForUi(value) {
+  return stringifyField(value)
+    .replace(/(\p{Sc})[ \t]+(?=\d)/gu, "$1\u00a0")
+    .replace(/(\d)[ \t]+(?=\p{Sc})/gu, "$1\u00a0");
+}
+
+function getOriginalPriceNote(item) {
+  const price = stringifyField(item?.price);
+  const priceDisplay = stringifyField(item?.priceDisplay);
+
+  if (!price || !priceDisplay || normalizeCopyText(price) === normalizeCopyText(priceDisplay)) {
+    return "";
+  }
+
+  return price;
+}
+
+function getItemNoteText(item) {
+  return [stringifyField(item?.note), getOriginalPriceNote(item)].filter(Boolean).join("\n\n");
+}
+
+function renderNoteContent(item) {
+  const note = stringifyField(item?.note);
+  const originalPrice = getOriginalPriceNote(item);
+  const fragment = document.createDocumentFragment();
+
+  if (note) {
+    const noteText = document.createElement("p");
+    noteText.textContent = note;
+    fragment.append(noteText);
+  }
+
+  if (originalPrice) {
+    const priceRow = document.createElement("div");
+    priceRow.className = "note-price-reference";
+
+    const icon = document.createElement("span");
+    icon.className = "material-symbols-outlined";
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = "universal_currency_alt";
+
+    const value = document.createElement("span");
+    value.className = "note-price-value";
+    value.textContent = originalPrice;
+
+    priceRow.append(icon, value);
+    fragment.append(priceRow);
+  }
+
+  elements.noteText.replaceChildren(fragment);
+}
+
 function getCartLineAmountText(item) {
-  const price = parseCartPrice(item.price);
+  const priceText = getDisplayPrice(item);
+  const price = parseCartPrice(priceText);
 
   if (!price) {
-    return item.price || "";
+    return priceText;
   }
 
   return formatCartAmount({
@@ -2040,12 +2106,14 @@ function calculateCartTotal() {
   let isPartial = false;
 
   for (const item of state.cart) {
-    if (!String(item.price || "").trim()) {
+    const priceText = getDisplayPrice(item);
+
+    if (!priceText) {
       isPartial = true;
       continue;
     }
 
-    const price = parseCartPrice(item.price);
+    const price = parseCartPrice(priceText);
 
     if (!price || !isCartTotalCandidate(price)) {
       isPartial = true;
@@ -2337,7 +2405,7 @@ function renderOrderList() {
 
     const price = document.createElement("div");
     price.className = "order-item-price";
-    price.textContent = getCartLineAmountText(item);
+    price.textContent = formatPriceDisplayForUi(getCartLineAmountText(item));
 
     const controls = document.createElement("div");
     controls.className = "order-quantity-controls";
@@ -2440,10 +2508,12 @@ function openResultDetail(item) {
   textStack.append(original, translation);
   body.append(textStack);
 
-  if (item.price) {
+  const displayPrice = getDisplayPrice(item);
+
+  if (displayPrice) {
     const price = document.createElement("div");
     price.className = "modal-price-text";
-    price.textContent = item.price;
+    price.textContent = formatPriceDisplayForUi(displayPrice);
     body.append(price);
   }
 
@@ -2941,16 +3011,25 @@ async function callGemini(entries, model = DEFAULT_MODEL) {
 
 function buildPrompt(targetLanguage) {
   return [
-    "You are extracting and translating menu items from one or more menu images.",
-    `Translate item names and short descriptions into ${targetLanguage}.`,
-    "Detect the source language automatically.",
+    "You are extracting visible menu rows from one or more menu images.",
+    `Target language: ${targetLanguage}.`,
     "Return only JSON that matches the response schema.",
-    "For each item, include translatedText, originalText, price, and note as strings.",
-    "Copy the visible price exactly as written. If no price is visible, use an empty string.",
-    "Use an empty note unless the item is unclear, truncated, partially unreadable, inferred, or likely affected by OCR uncertainty.",
-    "Write notes in English.",
-    "Do not invent menu items that are not visible in the images.",
-    "If a row contains multiple sizes or variants, preserve the useful visible detail in translatedText or note.",
+    "Extract one JSON item for each visible menu item row.",
+    "originalText: copy the visible item name and any visible description that belongs to that item, excluding prices.",
+    `translatedText: faithfully translate originalText into ${targetLanguage}. Do not summarize, omit, or add explanations.`,
+    "price: copy only the visible price text for that row exactly as written. Preserve visible line breaks between separate price lines. If no price is visible, use an empty string.",
+    "priceDisplay: derive only from price.",
+    "If price contains words or abbreviations such as serving size, container, unit, or variant labels, translate those words into the target language.",
+    "Convert only written numerals or non-Western digit glyphs when confident.",
+    "Do not reformat existing Western Arabic digit prices.",
+    "Keep currency signs, punctuation, decimal separators, thousands separators, spacing, and line breaks from price.",
+    "When price has multiple lines, keep the corresponding translated label and amount on the same line in priceDisplay.",
+    "Do not add information to priceDisplay from originalText, translatedText, nearby labels, or visual layout.",
+    "Do not invent missing currency symbols, units, sizes, variants, or price labels.",
+    "If priceDisplay is uncertain, copy price into priceDisplay.",
+    "note: use an empty string unless OCR, visibility, truncation, or row association is genuinely uncertain.",
+    "Do not use note for summaries, omissions, price explanations, or translation explanations.",
+    "Do not invent menu items, descriptions, prices, sizes, or variants that are not visible.",
   ].join("\n");
 }
 
@@ -2980,10 +3059,13 @@ function parseGeminiItems(payload) {
 }
 
 function normalizeItem(item) {
+  const price = stringifyField(item?.price);
+
   return {
     translatedText: stringifyField(item?.translatedText),
     originalText: stringifyField(item?.originalText),
-    price: stringifyField(item?.price),
+    price,
+    priceDisplay: stringifyField(item?.priceDisplay) || price,
     note: stringifyField(item?.note),
   };
 }
@@ -3362,7 +3444,7 @@ function formatImageResultsCopyText(entry, index) {
 function formatResultItemCopyText(item) {
   const translatedText = stringifyField(item.translatedText);
   const originalText = stringifyField(item.originalText);
-  const price = stringifyField(item.price);
+  const price = getDisplayPrice(item);
   const lines = [];
 
   if (translatedText) {
@@ -3417,7 +3499,7 @@ function formatOrderItemCopyText(item) {
 }
 
 function formatOrderItemCopyAmount(item) {
-  const rawPrice = stringifyField(item.price);
+  const rawPrice = getDisplayPrice(item);
 
   if (!rawPrice) {
     return "";
