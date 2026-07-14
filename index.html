@@ -14,7 +14,7 @@
     />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&icon_names=add,add_a_photo,add_shopping_cart,compress,menu_book_2,person_apron,photo_library,remove,remove_shopping_cart,scan,shopping_cart,swipe_right,takeout_dining_2,universal_currency_alt"
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&icon_names=add,add_a_photo,add_shopping_cart,compress,menu_book_2,person_apron,photo_library,remove,remove_shopping_cart,scan,shopping_cart,swipe_right,takeout_dining_2,translate,universal_currency_alt"
     />
     <link rel="stylesheet" href="style.css" />
   </head>
@@ -44,7 +44,10 @@
             <input id="api-key" name="apiKey" type="hidden" />
 
             <label class="field select-field" for="target-language">
-              <span>Translate to</span>
+              <span class="field-label">
+                <span class="material-symbols-outlined" aria-hidden="true">translate</span>
+                <span>Translate to</span>
+              </span>
               <span class="select-control">
                 <select id="target-language" name="targetLanguage"></select>
               </span>

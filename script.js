@@ -3,9 +3,11 @@
 const DEFAULT_MODEL = "gemini-flash-latest";
 const FALLBACK_MODEL = "gemini-flash-lite-latest";
 const FALLBACK_MODEL_LABEL = "Gemini Flash-Lite Latest";
+const DEFAULT_MODEL_CHOICE = "lite";
 const API_KEY_STORAGE_KEY = "menuTranslator.geminiApiKey";
 const API_KEY_HASH_PARAM = "key";
 const MODEL_STORAGE_KEY = "menuTranslator.geminiModel";
+const TARGET_LANGUAGE_STORAGE_KEY = "menuTranslator.targetLanguage";
 const PHOTO_STORAGE_DB_NAME = "menual.photos";
 const PHOTO_STORAGE_DB_VERSION = 1;
 const PHOTO_STORAGE_STORE_NAME = "snapshots";
@@ -32,16 +34,70 @@ const SUPPORTED_TYPES = new Set([
   "image/heif",
 ]);
 
-const TARGET_LANGUAGES = {
-  "zh-TW": {
-    label: "Traditional Chinese",
+const TARGET_LANGUAGES = [
+  {
+    code: "zh-TW",
+    label: "繁體中文",
     promptValue: "Traditional Chinese (Taiwan)",
   },
-  en: {
+  {
+    code: "en",
     label: "English",
     promptValue: "English",
   },
-};
+  {
+    code: "zh-CN",
+    label: "简体中文",
+    promptValue: "Simplified Chinese",
+  },
+  {
+    code: "ja",
+    label: "日本語",
+    promptValue: "Japanese",
+  },
+  {
+    code: "ko",
+    label: "한국어",
+    promptValue: "Korean",
+  },
+  {
+    code: "th",
+    label: "ไทย",
+    promptValue: "Thai",
+  },
+  {
+    code: "vi",
+    label: "Tiếng Việt",
+    promptValue: "Vietnamese",
+  },
+  {
+    code: "es",
+    label: "Español",
+    promptValue: "Spanish",
+  },
+  {
+    code: "fr",
+    label: "Français",
+    promptValue: "French",
+  },
+  {
+    code: "de",
+    label: "Deutsch",
+    promptValue: "German",
+  },
+  {
+    code: "it",
+    label: "Italiano",
+    promptValue: "Italian",
+  },
+  {
+    code: "pt",
+    label: "Português",
+    promptValue: "Portuguese",
+  },
+];
+
+const TARGET_LANGUAGE_BY_CODE = Object.fromEntries(TARGET_LANGUAGES.map((language) => [language.code, language]));
 
 const GEMINI_MODELS = {
   flash: {
@@ -191,15 +247,15 @@ function init() {
 function populateLanguageSelect() {
   const fragment = document.createDocumentFragment();
 
-  Object.entries(TARGET_LANGUAGES).forEach(([code, config]) => {
+  TARGET_LANGUAGES.forEach((config) => {
     const option = document.createElement("option");
-    option.value = code;
+    option.value = config.code;
     option.textContent = config.label;
     fragment.append(option);
   });
 
   elements.targetLanguage.append(fragment);
-  elements.targetLanguage.value = "zh-TW";
+  elements.targetLanguage.value = getSelectedTargetLanguage();
 }
 
 function preventDoubleTapZoom() {
@@ -338,6 +394,9 @@ function attachEvents() {
     elements.fileList.focus();
   });
 
+  elements.targetLanguage.addEventListener("change", () => {
+    setSelectedTargetLanguage(elements.targetLanguage.value);
+  });
   elements.copyButton.addEventListener("click", copyResultsText);
   window.addEventListener("pagehide", flushUploadedPhotosBeforeUnload);
   document.addEventListener("visibilitychange", () => {
@@ -2683,11 +2742,11 @@ function updateApiKeyState() {
 
 function getSelectedModelChoice() {
   const storedChoice = localStorage.getItem(MODEL_STORAGE_KEY);
-  return Object.hasOwn(GEMINI_MODELS, storedChoice) ? storedChoice : "flash";
+  return Object.hasOwn(GEMINI_MODELS, storedChoice) ? storedChoice : DEFAULT_MODEL_CHOICE;
 }
 
 function getSelectedModelConfig() {
-  return GEMINI_MODELS[getSelectedModelChoice()] || GEMINI_MODELS.flash;
+  return GEMINI_MODELS[getSelectedModelChoice()] || GEMINI_MODELS[DEFAULT_MODEL_CHOICE];
 }
 
 function getModelLabelByApiModel(apiModel) {
@@ -2696,7 +2755,7 @@ function getModelLabelByApiModel(apiModel) {
 }
 
 function setSelectedModelChoice(choice) {
-  const nextChoice = Object.hasOwn(GEMINI_MODELS, choice) ? choice : "flash";
+  const nextChoice = Object.hasOwn(GEMINI_MODELS, choice) ? choice : DEFAULT_MODEL_CHOICE;
   localStorage.setItem(MODEL_STORAGE_KEY, nextChoice);
 }
 
@@ -3298,7 +3357,17 @@ function dataUrlToFile(dataUrl, name, type) {
 }
 
 function getTargetLanguageConfig() {
-  return TARGET_LANGUAGES[elements.targetLanguage.value] || TARGET_LANGUAGES["zh-TW"];
+  return TARGET_LANGUAGE_BY_CODE[elements.targetLanguage.value] || TARGET_LANGUAGE_BY_CODE["zh-TW"];
+}
+
+function getSelectedTargetLanguage() {
+  const storedLanguage = localStorage.getItem(TARGET_LANGUAGE_STORAGE_KEY);
+  return Object.hasOwn(TARGET_LANGUAGE_BY_CODE, storedLanguage) ? storedLanguage : "zh-TW";
+}
+
+function setSelectedTargetLanguage(language) {
+  const nextLanguage = Object.hasOwn(TARGET_LANGUAGE_BY_CODE, language) ? language : "zh-TW";
+  localStorage.setItem(TARGET_LANGUAGE_STORAGE_KEY, nextLanguage);
 }
 
 function getFileType(file) {

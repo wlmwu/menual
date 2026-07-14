@@ -277,6 +277,19 @@ body.has-order-bar .app-container {
   font-weight: 800;
 }
 
+.field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.field-label .material-symbols-outlined {
+  color: var(--primary-color);
+  font-size: 20px;
+  font-variation-settings: "FILL" 0, "wght" 600, "GRAD" 0, "opsz" 20;
+  line-height: 1;
+}
+
 input,
 select {
   width: 100%;
@@ -369,22 +382,32 @@ select:focus {
 }
 
 .model-switch {
+  position: relative;
   display: grid;
   width: 148px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   justify-self: center;
   overflow: hidden;
-  border: 1px solid rgba(11, 95, 89, 0.18);
+  border: 0;
   border-radius: 999px;
   background: #f8fafc;
   margin-top: 5px;
+}
+
+.model-switch::after {
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgba(11, 95, 89, 0.18);
+  border-radius: inherit;
+  content: "";
+  pointer-events: none;
 }
 
 .model-choice-field label {
   position: relative;
   display: flex;
   min-width: 0;
-  height: 34px;
+  height: 36px;
   cursor: pointer;
 }
 
@@ -397,7 +420,7 @@ select:focus {
 .model-choice-field span {
   display: inline-flex;
   min-width: 74px;
-  height: 34px;
+  height: 36px;
   align-items: center;
   justify-content: center;
   color: var(--primary-color);
@@ -409,10 +432,26 @@ select:focus {
   border-left: 1px solid rgba(11, 95, 89, 0.18);
 }
 
+.model-choice-field label:first-child span {
+  transform: translateX(1px);
+}
+
+.model-choice-field label:last-child span {
+  transform: translateX(-1px);
+}
+
 .model-choice-field input:checked + span {
   background: var(--primary-color);
   color: #ffffff;
   box-shadow: none;
+}
+
+.model-choice-field label:first-child input:checked + span {
+  border-radius: 999px 0 0 999px;
+}
+
+.model-choice-field label:last-child input:checked + span {
+  border-radius: 0 999px 999px 0;
 }
 
 .model-choice-field input:focus-visible + span {
