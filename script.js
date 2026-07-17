@@ -2,7 +2,6 @@
 
 const DEFAULT_MODEL = "gemini-flash-latest";
 const FALLBACK_MODEL = "gemini-flash-lite-latest";
-const FALLBACK_MODEL_LABEL = "Gemini Flash-Lite Latest";
 const DEFAULT_MODEL_CHOICE = "lite";
 const API_KEY_STORAGE_KEY = "menuTranslator.geminiApiKey";
 const API_KEY_HASH_PARAM = "key";
@@ -138,7 +137,7 @@ const MENU_SCHEMA = {
           },
           note: {
             type: "string",
-            description: "English note only for OCR, visibility, or extraction uncertainty.",
+            description: "Note in the target language only for OCR, visibility, or extraction uncertainty.",
           },
         },
         required: ["translatedText", "originalText", "price", "priceDisplay", "note"],
@@ -199,7 +198,6 @@ const elements = {
   copyButton: document.querySelector("#copy-button"),
   noteOverlay: document.querySelector("#note-overlay"),
   noteCloseButton: document.querySelector("#note-close-button"),
-  noteTitle: document.querySelector("#note-title"),
   noteText: document.querySelector("#note-text"),
   orderBar: document.querySelector("#order-bar"),
   orderBarButton: document.querySelector("#order-bar-button"),
@@ -336,7 +334,7 @@ function attachEvents() {
     }
 
     if (!hasApiKey()) {
-      await showAppAlert("API key required", "Paste a Gemini API key before analyzing.");
+      promptForApiKey();
       return;
     }
 
@@ -365,16 +363,25 @@ function attachEvents() {
   });
 
   elements.batchButton.addEventListener("click", async () => {
+    if (!hasApiKey()) {
+      promptForApiKey();
+      return;
+    }
+
     const entriesToTranslate = getMainTranslateEntries(state.files);
     const safeEntries = entriesToTranslate.filter((entry) => !isEntryOversized(entry));
 
     if (safeEntries.length === 0) {
-      const message =
-        entriesToTranslate.length === 0
-          ? getNothingToTranslateMessage()
-          : "No safe images are available. Compress or remove oversized images first.";
+      if (entriesToTranslate.length === 0) {
+        const message = getNothingToTranslateMessage();
+        setStatus(message, "error");
+        await showNothingToTranslateAlert();
+        return;
+      }
+
+      const message = "No safe images are available. Compress or remove oversized images first.";
       setStatus(message, "error");
-      await showAppAlert(entriesToTranslate.length === 0 ? "Nothing to translate" : "No safe images", message);
+      await showAppAlert("No safe images", message);
       return;
     }
 
@@ -1974,7 +1981,6 @@ function openImageSearch(query) {
 }
 
 function openNote(item) {
-  elements.noteTitle.textContent = item.translatedText || item.originalText || "Menu item note";
   renderNoteContent(item);
   elements.noteOverlay.hidden = false;
   elements.noteCloseButton.focus();
@@ -2521,15 +2527,20 @@ async function maybeSuggestCompression(entries) {
   });
   scheduleUploadedPhotosSave();
 
-  const largestEntry = largeEntries.reduce((largest, entry) => {
-    return entry.workingFile.size > largest.workingFile.size ? entry : largest;
-  }, largeEntries[0]);
+  const body = document.createElement("div");
 
   const message = document.createElement("p");
-  message.textContent = `${largeEntries.length} image${largeEntries.length === 1 ? "" : "s"} look large. Compressing first can make upload and analysis faster. Largest image: ${formatBytes(largestEntry.workingFile.size)}.`;
+  message.className = "modal-title-text";
+  message.textContent = "Compress large images first?";
+
+  const detail = document.createElement("p");
+  detail.className = "modal-muted-text";
+  detail.textContent = "This can make upload and analysis faster.";
+
+  body.append(message, detail);
 
   const shouldCompress = await showAppModal({
-    body: message,
+    body,
     confirmText: "Compress",
     cancelText: "Later",
     showCancel: true,
@@ -2634,23 +2645,32 @@ function syncApiKeyFromHash() {
   updateApiKeyState();
 }
 
-function showAppAlert(_title, messageText) {
+function showAppAlert(titleText, messageText) {
+  const body = document.createElement("div");
+
+  const title = document.createElement("p");
+  title.className = "modal-title-text";
+  title.textContent = titleText;
+
   const message = document.createElement("p");
+  message.className = "modal-muted-text";
   message.textContent = messageText;
 
+  body.append(title, message);
+
   return showAppModal({
-    body: message,
-    confirmText: "OK",
+    body,
     showCancel: false,
+    hideActions: true,
   });
 }
 
 function getNothingToTranslateMessage() {
-  return "All uploaded images have already been analyzed. Use Retry on an image to translate it again.";
+  return "Use Retry to translate again";
 }
 
 function showNothingToTranslateAlert() {
-  return showAppAlert("Nothing to translate", getNothingToTranslateMessage());
+  return showAppAlert(getNothingToTranslateMessage(), "Everything is already translated.");
 }
 
 function showAppModal({ body, confirmText = "OK", cancelText = "Cancel", showCancel = true, hideActions = false }) {
@@ -2694,6 +2714,11 @@ function closeAppModal(result) {
     state.modalResolver = null;
     resolver(Boolean(result));
   }
+}
+
+function promptForApiKey() {
+  setStatus("Paste a Gemini API key to continue.", "error");
+  openKeyModal();
 }
 
 function openKeyModal() {
@@ -2809,10 +2834,12 @@ async function analyzeImages({ entries, forceCompress }) {
 
   const validationError = validateReady(entries);
   if (validationError) {
-    setStatus(validationError, "error");
     if (!hasApiKey()) {
-      await showAppAlert("API key required", validationError);
+      promptForApiKey();
+      return;
     }
+
+    setStatus(validationError, "error");
     return;
   }
 
@@ -2921,7 +2948,7 @@ async function analyzeImages({ entries, forceCompress }) {
 
 function validateReady(entries = state.files) {
   if (!elements.apiKey.value.trim()) {
-    return "Paste a Gemini API key before analyzing.";
+    return "Paste a Gemini API key to continue.";
   }
 
   if (entries.length === 0) {
@@ -2945,7 +2972,7 @@ async function applyLiteForRun(entry, error) {
     return { applied: false, success: false };
   }
 
-  const shouldRetry = await confirmLiteForRun(error);
+  const shouldRetry = await confirmLiteForRun();
 
   if (!shouldRetry) {
     return { applied: false, success: false };
@@ -2985,34 +3012,21 @@ function canRetryWithFallback(error) {
   return ![400, 401, 403].includes(error.status);
 }
 
-function confirmLiteForRun(error) {
+function confirmLiteForRun() {
   const body = document.createElement("div");
 
   const message = document.createElement("p");
-  message.textContent = "Flash is busy or failed. Use Lite for the rest of this translation?";
+  message.className = "modal-title-text";
+  message.textContent = "Flash may be busy. Try Lite?";
 
-  const detail = document.createElement("p");
-  detail.className = "modal-muted-text";
-  detail.textContent = `This will retry the current image with ${FALLBACK_MODEL_LABEL}, then use Lite for the remaining images in this run. Gemini error: ${truncateText(error.message || "Request failed.", 180)}`;
-
-  body.append(message, detail);
+  body.append(message);
 
   return showAppModal({
     body,
     confirmText: "Use Lite",
-    cancelText: "Skip",
+    cancelText: "Retry later",
     showCancel: true,
   });
-}
-
-function truncateText(value, maxLength) {
-  const text = String(value || "");
-
-  if (text.length <= maxLength) {
-    return text;
-  }
-
-  return `${text.slice(0, Math.max(0, maxLength - 1))}...`;
 }
 
 async function callGemini(entries, model = DEFAULT_MODEL) {
@@ -3086,7 +3100,8 @@ function buildPrompt(targetLanguage) {
     "Do not add information to priceDisplay from originalText, translatedText, nearby labels, or visual layout.",
     "Do not invent missing currency symbols, units, sizes, variants, or price labels.",
     "If priceDisplay is uncertain, copy price into priceDisplay.",
-    "note: use an empty string unless OCR, visibility, truncation, or row association is genuinely uncertain.",
+    `note: write in ${targetLanguage}. Use an empty string unless OCR, visibility, truncation, row association, or price visibility is genuinely uncertain.`,
+    "If the price appears covered, obscured, pasted over, cut off, or blocked, mention that in note.",
     "Do not use note for summaries, omissions, price explanations, or translation explanations.",
     "Do not invent menu items, descriptions, prices, sizes, or variants that are not visible.",
   ].join("\n");
