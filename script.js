@@ -1942,17 +1942,20 @@ function renderResults() {
       iconRow.append(imageSearchButton);
     }
 
-    if (itemNoteText) {
-      const noteButton = document.createElement("button");
-      noteButton.type = "button";
-      noteButton.className = "note-info-button";
-      noteButton.textContent = "i";
-      noteButton.title = "Show note";
-      noteButton.setAttribute("aria-label", `Show note for ${item.translatedText || item.originalText || "this item"}`);
-      noteButton.addEventListener("click", (event) => {
-        event.stopPropagation();
-        openNote(item);
-      });
+	    if (itemNoteText) {
+	      const noteButton = document.createElement("button");
+	      noteButton.type = "button";
+	      noteButton.className = "note-info-button";
+	      const glyph = document.createElement("span");
+	      glyph.className = "note-info-glyph";
+	      glyph.textContent = "i";
+	      noteButton.append(glyph);
+	      noteButton.title = "Show note";
+	      noteButton.setAttribute("aria-label", `Show note for ${item.translatedText || item.originalText || "this item"}`);
+	      noteButton.addEventListener("click", (event) => {
+	        event.stopPropagation();
+	        openNote(item);
+	      });
       noteButton.addEventListener("keydown", (event) => {
         event.stopPropagation();
       });
