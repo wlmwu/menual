@@ -155,7 +155,27 @@ const state = {
   cart: [],
   activeImageId: "",
   modalResolver: null,
-  replaceTargetImageId: "",
+  imageViewer: {
+    entryId: "",
+    openToken: 0,
+    originalViewportContent: "",
+    fitZoom: 1,
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    naturalWidth: 0,
+    naturalHeight: 0,
+    isDragging: false,
+    pointerId: null,
+    lastPointerX: 0,
+    lastPointerY: 0,
+    suppressClickUntil: 0,
+    transitionTimer: 0,
+    tapPointerId: null,
+    tapStartX: 0,
+    tapStartY: 0,
+    tapMoved: false,
+  },
   copyResetTimer: 0,
   orderCopyResetTimer: 0,
   photoSaveTimer: 0,
@@ -179,7 +199,6 @@ const elements = {
   apiKeyCheck: document.querySelector("#api-key-check"),
   targetLanguage: document.querySelector("#target-language"),
   imageInput: document.querySelector("#image-input"),
-  replaceImageInput: document.querySelector("#replace-image-input"),
   uploadZone: document.querySelector(".upload-zone"),
   analyzeButton: document.querySelector("#analyze-button"),
   clearButton: document.querySelector("#clear-button"),
@@ -221,6 +240,13 @@ const elements = {
   appModalActions: document.querySelector("#app-modal-actions"),
   appModalCancel: document.querySelector("#app-modal-cancel"),
   appModalConfirm: document.querySelector("#app-modal-confirm"),
+  imageViewerModal: document.querySelector("#image-viewer-modal"),
+  imageViewerPanel: document.querySelector(".image-viewer-panel"),
+  imageViewerClose: document.querySelector("#image-viewer-close"),
+  imageViewerViewport: document.querySelector("#image-viewer-viewport"),
+  imageViewerLayer: document.querySelector("#image-viewer-layer"),
+  imageViewerImg: document.querySelector("#image-viewer-img"),
+  viewportMeta: document.querySelector('meta[name="viewport"]'),
   keyModal: document.querySelector("#key-modal"),
   keyModalClose: document.querySelector("#key-modal-close"),
   keyModalInput: document.querySelector("#key-modal-input"),
@@ -301,17 +327,6 @@ function attachEvents() {
   elements.imageInput.addEventListener("change", (event) => {
     addFiles(Array.from(event.target.files || []));
     elements.imageInput.value = "";
-  });
-
-  elements.replaceImageInput.addEventListener("change", (event) => {
-    const [file] = Array.from(event.target.files || []);
-
-    if (file && state.replaceTargetImageId) {
-      replaceImage(state.replaceTargetImageId, file);
-    }
-
-    state.replaceTargetImageId = "";
-    elements.replaceImageInput.value = "";
   });
 
   elements.uploadZone.addEventListener("dragover", (event) => {
@@ -438,6 +453,20 @@ function attachEvents() {
     }
   });
 
+  elements.imageViewerClose.addEventListener("click", closeImageViewer);
+  elements.imageViewerModal.addEventListener("click", (event) => {
+    if (event.target === elements.imageViewerModal) {
+      closeImageViewer();
+    }
+  });
+  elements.imageViewerViewport.addEventListener("click", toggleImageViewerZoom);
+  elements.imageViewerViewport.addEventListener("mousemove", updateImageViewerPanFromMouse);
+  elements.imageViewerViewport.addEventListener("pointerdown", startImageViewerDrag);
+  elements.imageViewerViewport.addEventListener("pointermove", moveImageViewerDrag);
+  elements.imageViewerViewport.addEventListener("pointerup", endImageViewerDrag);
+  elements.imageViewerViewport.addEventListener("pointercancel", endImageViewerDrag);
+  window.addEventListener("resize", handleImageViewerResize);
+
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !elements.noteOverlay.hidden) {
       closeNote();
@@ -454,7 +483,21 @@ function attachEvents() {
     if (event.key === "Escape" && !elements.keyModal.hidden) {
       closeKeyModal();
     }
+
+    if (event.key === "Escape" && !elements.imageViewerModal.hidden) {
+      closeImageViewer();
+    }
   });
+}
+
+function handleImageViewerResize() {
+  if (elements.imageViewerModal.hidden) {
+    return;
+  }
+
+  fitImageViewerToScreen();
+  sizeImageViewerToFit();
+  positionImageViewerClose();
 }
 
 function addFiles(files) {
@@ -552,7 +595,14 @@ function renderFiles() {
     const status = document.createElement("span");
     status.className = "image-process-status";
     status.setAttribute("aria-hidden", "true");
-    status.textContent = getImageStatusSymbol(entry.status);
+    const statusIconName = getImageStatusIconName(entry.status);
+    if (statusIconName) {
+      const icon = document.createElement("span");
+      icon.className = "material-symbols-outlined";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = statusIconName;
+      status.append(icon);
+    }
 
     frame.append(image, fallback, status);
 
@@ -641,9 +691,7 @@ function createIcon(iconClass) {
 
 function handleImageThumbClick(id) {
   if (state.activeImageId === id) {
-    if (!state.isBusy) {
-      startReplaceImage(id);
-    }
+    openImageViewer(id);
     return;
   }
 
@@ -668,56 +716,317 @@ function analyzeImage(id) {
   analyzeImages({ entries: [entry], forceCompress: false });
 }
 
-function startReplaceImage(id) {
-  state.replaceTargetImageId = id;
-  elements.replaceImageInput.click();
-}
-
-function replaceImage(id, file) {
-  const type = getFileType(file);
-
-  if (!SUPPORTED_TYPES.has(type)) {
-    setStatus(`Unsupported file type: ${file.name}`, "error");
+function openImageViewer(id) {
+  const entry = state.files.find((fileEntry) => fileEntry.id === id);
+  if (!entry) {
     return;
   }
 
-  const index = state.files.findIndex((entry) => entry.id === id);
-  if (index === -1) {
-    return;
-  }
+  state.imageViewer.entryId = id;
+  state.imageViewer.openToken += 1;
+  const token = state.imageViewer.openToken;
 
-  const previousEntry = state.files[index];
-  if (previousEntry.previewUrl) {
-    URL.revokeObjectURL(previousEntry.previewUrl);
-  }
+  enableViewportUserZoom();
+  elements.imageViewerImg.alt = entry.name;
+  elements.imageViewerImg.src = entry.previewUrl;
+  elements.imageViewerModal.hidden = false;
+  elements.imageViewerClose.focus();
 
-  state.files[index] = {
-    ...previousEntry,
-    file,
-    name: file.name,
-    type,
-    originalSize: file.size,
-    workingFile: file,
-    previewUrl: URL.createObjectURL(file),
-    status: "idle",
-    results: [],
-    error: "",
-    shouldSuggestCompression: file.size >= LARGE_IMAGE_WARNING_BYTES,
-    compressionSuggestionShown: false,
-    wasCompressed: false,
+  const handleLoad = () => {
+    if (state.imageViewer.openToken !== token) {
+      return;
+    }
+
+    state.imageViewer.naturalWidth = elements.imageViewerImg.naturalWidth || 0;
+    state.imageViewer.naturalHeight = elements.imageViewerImg.naturalHeight || 0;
+    fitImageViewerToScreen();
+    sizeImageViewerToFit();
+    positionImageViewerClose();
   };
 
-  state.activeImageId = id;
-  removeCartEntriesForImages([id]);
-  updateFlatResults();
-  setStatus("Image replaced. Run Analyze to process it.");
-  renderFiles();
-  renderResults();
-  renderCart();
-  updateOversizePanel();
-  saveUploadedPhotos();
-  saveProcessedResults();
-  maybeSuggestCompression([state.files[index]]);
+  elements.imageViewerImg.onload = handleLoad;
+
+  if (elements.imageViewerImg.complete) {
+    window.setTimeout(handleLoad, 0);
+  }
+}
+
+function closeImageViewer() {
+  state.imageViewer.isDragging = false;
+  state.imageViewer.pointerId = null;
+  elements.imageViewerViewport.classList.remove("is-zoomed");
+  elements.imageViewerModal.hidden = true;
+  disableViewportUserZoom();
+}
+
+function positionImageViewerClose() {
+  if (!elements.imageViewerPanel || !elements.imageViewerClose || elements.imageViewerModal.hidden) {
+    return;
+  }
+
+  const rect = elements.imageViewerPanel.getBoundingClientRect();
+  const buttonSize = 40;
+  const padding = 8;
+  const desiredX = rect.right + 8;
+  const desiredY = rect.top - 40;
+
+  const maxX = Math.max(padding, window.innerWidth - buttonSize - padding);
+  const maxY = Math.max(padding, window.innerHeight - buttonSize - padding);
+  const clampedX = Math.min(maxX, Math.max(padding, desiredX));
+  const clampedY = Math.min(maxY, Math.max(padding, desiredY));
+
+  elements.imageViewerClose.style.left = `${clampedX}px`;
+  elements.imageViewerClose.style.top = `${clampedY}px`;
+}
+
+function sizeImageViewerToFit() {
+  const { naturalWidth, naturalHeight, fitZoom } = state.imageViewer;
+
+  if (!naturalWidth || !naturalHeight || !elements.imageViewerPanel) {
+    return;
+  }
+
+  const width = Math.max(1, Math.round(naturalWidth * fitZoom));
+  const height = Math.max(1, Math.round(naturalHeight * fitZoom));
+
+  elements.imageViewerPanel.style.width = `${width}px`;
+  elements.imageViewerPanel.style.height = `${height}px`;
+  elements.imageViewerViewport.style.width = "100%";
+  elements.imageViewerViewport.style.height = "100%";
+}
+
+function getImageViewerViewportSize() {
+  const rect = elements.imageViewerViewport.getBoundingClientRect();
+  return {
+    width: Math.max(1, rect.width),
+    height: Math.max(1, rect.height),
+  };
+}
+
+function clampImageViewerPan() {
+  const { naturalWidth, naturalHeight, zoom } = state.imageViewer;
+  const { width: viewportWidth, height: viewportHeight } = getImageViewerViewportSize();
+
+  const scaledWidth = naturalWidth * zoom;
+  const scaledHeight = naturalHeight * zoom;
+  const maxPanX = Math.max(0, (scaledWidth - viewportWidth) / 2);
+  const maxPanY = Math.max(0, (scaledHeight - viewportHeight) / 2);
+
+  state.imageViewer.panX = Math.min(maxPanX, Math.max(-maxPanX, state.imageViewer.panX));
+  state.imageViewer.panY = Math.min(maxPanY, Math.max(-maxPanY, state.imageViewer.panY));
+}
+
+function updateImageViewerTransform() {
+  clampImageViewerPan();
+
+  elements.imageViewerLayer.style.setProperty("--pan-x", `${state.imageViewer.panX}px`);
+  elements.imageViewerLayer.style.setProperty("--pan-y", `${state.imageViewer.panY}px`);
+  elements.imageViewerLayer.style.setProperty("--zoom", String(state.imageViewer.zoom));
+
+  const isZoomed = state.imageViewer.zoom > state.imageViewer.fitZoom + 0.01;
+  elements.imageViewerViewport.classList.toggle("is-zoomed", isZoomed);
+}
+
+function setImageViewerZoom(nextZoom) {
+  const minZoom = state.imageViewer.fitZoom;
+  const maxZoom = 6;
+  state.imageViewer.zoom = Math.min(maxZoom, Math.max(minZoom, nextZoom));
+  updateImageViewerTransform();
+}
+
+function fitImageViewerToScreen() {
+  const { naturalWidth, naturalHeight } = state.imageViewer;
+
+  if (!naturalWidth || !naturalHeight) {
+    state.imageViewer.fitZoom = 1;
+    state.imageViewer.zoom = 1;
+    state.imageViewer.panX = 0;
+    state.imageViewer.panY = 0;
+    updateImageViewerTransform();
+    return;
+  }
+
+  const availableWidth = Math.max(1, window.innerWidth - 24);
+  const availableHeight = Math.max(1, window.innerHeight - 160);
+  const scaleX = availableWidth / naturalWidth;
+  const scaleY = availableHeight / naturalHeight;
+  state.imageViewer.fitZoom = Math.min(1, scaleX, scaleY);
+  state.imageViewer.zoom = state.imageViewer.fitZoom;
+  state.imageViewer.panX = 0;
+  state.imageViewer.panY = 0;
+  updateImageViewerTransform();
+}
+
+function toggleImageViewerZoom(event, { skipSuppress = false } = {}) {
+  if (elements.imageViewerModal.hidden) {
+    return;
+  }
+
+  if (!skipSuppress && Date.now() < state.imageViewer.suppressClickUntil) {
+    return;
+  }
+
+  beginImageViewerTransition();
+
+  const isZoomed = state.imageViewer.zoom > state.imageViewer.fitZoom + 0.01;
+
+  if (isZoomed) {
+    fitImageViewerToScreen();
+    return;
+  }
+
+  const nextZoom = Math.min(6, state.imageViewer.fitZoom * 2);
+  setImageViewerZoom(nextZoom);
+  updateImageViewerPanFromEvent(event);
+}
+
+function beginImageViewerTransition() {
+  elements.imageViewerViewport.classList.add("is-animating");
+
+  if (state.imageViewer.transitionTimer) {
+    window.clearTimeout(state.imageViewer.transitionTimer);
+  }
+
+  state.imageViewer.transitionTimer = window.setTimeout(() => {
+    state.imageViewer.transitionTimer = 0;
+    elements.imageViewerViewport.classList.remove("is-animating");
+  }, 180);
+}
+
+function updateImageViewerPanFromMouse(event) {
+  if (elements.imageViewerModal.hidden) {
+    return;
+  }
+
+  if (state.imageViewer.isDragging) {
+    return;
+  }
+
+  if (state.imageViewer.zoom <= state.imageViewer.fitZoom + 0.01) {
+    return;
+  }
+
+  updateImageViewerPanFromEvent(event);
+}
+
+function startImageViewerDrag(event) {
+  if (elements.imageViewerModal.hidden) {
+    return;
+  }
+
+  if (event.pointerType === "mouse") {
+    return;
+  }
+
+  state.imageViewer.tapPointerId = event.pointerId;
+  state.imageViewer.tapStartX = event.clientX;
+  state.imageViewer.tapStartY = event.clientY;
+  state.imageViewer.tapMoved = false;
+
+  if (state.imageViewer.zoom > state.imageViewer.fitZoom + 0.01) {
+    state.imageViewer.isDragging = true;
+    state.imageViewer.pointerId = event.pointerId;
+    state.imageViewer.lastPointerX = event.clientX;
+    state.imageViewer.lastPointerY = event.clientY;
+    elements.imageViewerViewport.setPointerCapture(event.pointerId);
+  }
+}
+
+function moveImageViewerDrag(event) {
+  if (state.imageViewer.tapPointerId === event.pointerId) {
+    const moveX = event.clientX - state.imageViewer.tapStartX;
+    const moveY = event.clientY - state.imageViewer.tapStartY;
+    if (Math.abs(moveX) + Math.abs(moveY) > 12) {
+      state.imageViewer.tapMoved = true;
+      state.imageViewer.suppressClickUntil = Date.now() + 600;
+    }
+  }
+
+  if (!state.imageViewer.isDragging || state.imageViewer.pointerId !== event.pointerId) {
+    return;
+  }
+
+  const deltaX = event.clientX - state.imageViewer.lastPointerX;
+  const deltaY = event.clientY - state.imageViewer.lastPointerY;
+  state.imageViewer.lastPointerX = event.clientX;
+  state.imageViewer.lastPointerY = event.clientY;
+
+  state.imageViewer.panX += deltaX;
+  state.imageViewer.panY += deltaY;
+  updateImageViewerTransform();
+}
+
+function endImageViewerDrag(event) {
+  if (state.imageViewer.tapPointerId === event.pointerId) {
+    const shouldToggle = !state.imageViewer.tapMoved && !elements.imageViewerModal.hidden;
+    state.imageViewer.tapPointerId = null;
+    state.imageViewer.tapMoved = false;
+    if (shouldToggle) {
+      toggleImageViewerZoom(event, { skipSuppress: true });
+      state.imageViewer.suppressClickUntil = Date.now() + 600;
+    }
+  }
+
+  if (state.imageViewer.pointerId === event.pointerId) {
+    state.imageViewer.isDragging = false;
+    state.imageViewer.pointerId = null;
+  }
+}
+
+function updateImageViewerPanFromEvent(event) {
+  const rect = elements.imageViewerViewport.getBoundingClientRect();
+  const x = (event.clientX - rect.left) / Math.max(1, rect.width);
+  const y = (event.clientY - rect.top) / Math.max(1, rect.height);
+
+  const normalizedX = clampWithEdgeSnap(x);
+  const normalizedY = clampWithEdgeSnap(y);
+
+  const { naturalWidth, naturalHeight, zoom } = state.imageViewer;
+  const { width: viewportWidth, height: viewportHeight } = getImageViewerViewportSize();
+  const scaledWidth = naturalWidth * zoom;
+  const scaledHeight = naturalHeight * zoom;
+  const maxPanX = Math.max(0, (scaledWidth - viewportWidth) / 2);
+  const maxPanY = Math.max(0, (scaledHeight - viewportHeight) / 2);
+
+  state.imageViewer.panX = (0.5 - normalizedX) * 2 * maxPanX;
+  state.imageViewer.panY = (0.5 - normalizedY) * 2 * maxPanY;
+  updateImageViewerTransform();
+}
+
+function clampWithEdgeSnap(value) {
+  const v = Math.min(1, Math.max(0, value));
+  const edge = 0.1;
+  if (v <= edge) {
+    return 0;
+  }
+  if (v >= 1 - edge) {
+    return 1;
+  }
+  return (v - edge) / (1 - edge * 2);
+}
+
+function enableViewportUserZoom() {
+  if (!elements.viewportMeta) {
+    return;
+  }
+
+  if (!state.imageViewer.originalViewportContent) {
+    state.imageViewer.originalViewportContent = elements.viewportMeta.getAttribute("content") || "";
+  }
+
+  elements.viewportMeta.setAttribute("content", "width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5, user-scalable=yes");
+}
+
+function disableViewportUserZoom() {
+  if (!elements.viewportMeta) {
+    return;
+  }
+
+  if (!state.imageViewer.originalViewportContent) {
+    return;
+  }
+
+  elements.viewportMeta.setAttribute("content", state.imageViewer.originalViewportContent);
 }
 
 function getActiveEntry() {
@@ -1496,17 +1805,17 @@ function isEntryOversized(entry) {
   return estimateRequestBytes([entry]) > PAYLOAD_SAFETY_LIMIT_BYTES;
 }
 
-function getImageStatusSymbol(status) {
+function getImageStatusIconName(status) {
   if (status === "processing") {
     return "";
   }
 
   if (status === "done") {
-    return "✓";
+    return "check";
   }
 
   if (status === "error") {
-    return "!";
+    return "exclamation";
   }
 
   return "";
@@ -1685,7 +1994,14 @@ function renderChromeTabs() {
     const status = document.createElement("span");
     status.className = "chrome-tab-status";
     status.setAttribute("aria-hidden", "true");
-    status.textContent = getImageStatusSymbol(entry.status);
+    const statusIconName = getImageStatusIconName(entry.status);
+    if (statusIconName) {
+      const icon = document.createElement("span");
+      icon.className = "material-symbols-outlined";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = statusIconName;
+      status.append(icon);
+    }
 
     const label = document.createElement("span");
     label.className = "chrome-tab-label";
@@ -3435,7 +3751,6 @@ function setBusy(isBusy) {
   elements.apiKeyButton.disabled = isBusy;
   elements.targetLanguage.disabled = isBusy;
   elements.imageInput.disabled = isBusy;
-  elements.replaceImageInput.disabled = isBusy;
   elements.progressBar.hidden = !isBusy;
 
   if (!isBusy) {
