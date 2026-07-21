@@ -2814,7 +2814,27 @@ function createQuantityButton(iconName, label, onClick) {
   button.type = "button";
   button.className = "order-quantity-button";
   button.setAttribute("aria-label", label);
-  button.addEventListener("click", onClick);
+  let lastTouchActionAt = 0;
+
+  button.addEventListener("pointerdown", (event) => {
+    if (event.pointerType !== "touch") {
+      return;
+    }
+
+    // On mobile, we re-render the order list on each change. Handling on pointerdown
+    // avoids missed taps when the DOM updates before the synthetic click fires.
+    lastTouchActionAt = Date.now();
+    event.preventDefault();
+    onClick();
+  });
+
+  button.addEventListener("click", (event) => {
+    if (Date.now() - lastTouchActionAt < 700) {
+      event.preventDefault();
+      return;
+    }
+    onClick();
+  });
 
   const icon = document.createElement("span");
   icon.className = "material-symbols-outlined";

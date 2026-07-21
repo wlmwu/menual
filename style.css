@@ -1814,6 +1814,7 @@ select:focus {
   color: var(--primary-color);
   line-height: 1;
   padding: 0;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .order-total-row {
