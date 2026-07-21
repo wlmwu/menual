@@ -102,10 +102,12 @@ const GEMINI_MODELS = {
   flash: {
     label: "Flash",
     apiModel: DEFAULT_MODEL,
+    hint: "More detailed",
   },
   lite: {
     label: "Lite",
     apiModel: FALLBACK_MODEL,
+    hint: "Quicker       ",
   },
 };
 
@@ -223,7 +225,7 @@ const elements = {
   keyModalClose: document.querySelector("#key-modal-close"),
   keyModalInput: document.querySelector("#key-modal-input"),
   keyModalClear: document.querySelector("#key-modal-clear"),
-  keyModalSave: document.querySelector("#key-modal-save"),
+  modelChoiceHint: document.querySelector("#model-choice-hint"),
   modelChoiceField: document.querySelector("#model-choice-field"),
   modelInputs: Array.from(document.querySelectorAll("input[name='geminiModel']")),
 };
@@ -288,7 +290,8 @@ function attachEvents() {
       closeKeyModal();
     }
   });
-  elements.keyModalSave.addEventListener("click", saveApiKeyFromModal);
+  elements.keyModalInput.addEventListener("input", syncApiKeyFromModalInput);
+  elements.keyModalInput.addEventListener("pointerdown", selectKeyModalInputOnPointer);
   elements.keyModalClear.addEventListener("click", clearApiKeyFromModal);
   elements.modelChoiceField.addEventListener("click", toggleKeyModalModelChoice);
   window.addEventListener("hashchange", syncApiKeyFromHash);
@@ -2602,6 +2605,8 @@ function hasApiKey() {
 function getInitialApiKey() {
   const hashKey = getApiKeyFromHash();
 
+  removeApiKeyFromHash();
+
   if (hashKey) {
     localStorage.setItem(API_KEY_STORAGE_KEY, hashKey);
     return hashKey;
@@ -2619,22 +2624,28 @@ function getHashParams() {
   return new URLSearchParams(hash);
 }
 
-function updateApiKeyHash(key) {
+function removeApiKeyFromHash() {
   const params = getHashParams();
 
-  if (key) {
-    params.set(API_KEY_HASH_PARAM, key);
-  } else {
-    params.delete(API_KEY_HASH_PARAM);
+  if (!params.has(API_KEY_HASH_PARAM)) {
+    return;
   }
 
+  params.delete(API_KEY_HASH_PARAM);
   const nextHash = params.toString();
   const nextUrl = `${window.location.pathname}${window.location.search}${nextHash ? `#${nextHash}` : ""}`;
   window.history.replaceState(null, "", nextUrl);
 }
 
 function syncApiKeyFromHash() {
+  const hasHashKey = getHashParams().has(API_KEY_HASH_PARAM);
   const key = getApiKeyFromHash();
+
+  if (!hasHashKey) {
+    return;
+  }
+
+  removeApiKeyFromHash();
 
   if (!key) {
     return;
@@ -2725,16 +2736,15 @@ function openKeyModal() {
   elements.keyModalInput.value = elements.apiKey.value;
   updateKeyModalModelChoice();
   elements.keyModal.hidden = false;
-  elements.keyModalInput.focus();
+  elements.keyModalClose.focus();
 }
 
 function closeKeyModal() {
   elements.keyModal.hidden = true;
 }
 
-function saveApiKeyFromModal() {
+function syncApiKeyFromModalInput() {
   const key = elements.keyModalInput.value.trim();
-  const modelChoice = getKeyModalModelChoice();
   elements.apiKey.value = key;
 
   if (key) {
@@ -2743,19 +2753,21 @@ function saveApiKeyFromModal() {
     localStorage.removeItem(API_KEY_STORAGE_KEY);
   }
 
-  setSelectedModelChoice(modelChoice);
-  updateApiKeyHash(key);
+  removeApiKeyFromHash();
   updateApiKeyState();
-  closeKeyModal();
+}
+
+function selectKeyModalInputOnPointer() {
+  window.setTimeout(() => elements.keyModalInput.select(), 0);
 }
 
 function clearApiKeyFromModal() {
   elements.keyModalInput.value = "";
   elements.apiKey.value = "";
   localStorage.removeItem(API_KEY_STORAGE_KEY);
-  updateApiKeyHash("");
+  removeApiKeyFromHash();
   updateApiKeyState();
-  closeKeyModal();
+  elements.keyModalInput.focus();
 }
 
 function updateApiKeyState() {
@@ -2789,9 +2801,9 @@ function getKeyModalModelChoice() {
 }
 
 function toggleKeyModalModelChoice(event) {
-  const label = event.target.closest("label");
+  const control = event.target.closest(".model-choice-control");
 
-  if (!label || !elements.modelChoiceField.contains(label)) {
+  if (!control || !elements.modelChoiceField.contains(control)) {
     return;
   }
 
@@ -2805,9 +2817,13 @@ function toggleKeyModalModelChoice(event) {
 }
 
 function setKeyModalModelChoice(choice) {
+  const nextChoice = Object.hasOwn(GEMINI_MODELS, choice) ? choice : DEFAULT_MODEL_CHOICE;
+
   elements.modelInputs.forEach((input) => {
-    input.checked = input.value === choice;
+    input.checked = input.value === nextChoice;
   });
+
+  elements.modelChoiceHint.textContent = GEMINI_MODELS[nextChoice].hint;
 }
 
 function updateKeyModalModelChoice() {

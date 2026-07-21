@@ -277,6 +277,12 @@ body.has-order-bar .app-container {
   font-weight: 800;
 }
 
+.field > label {
+  color: var(--text-main);
+  font-size: 13px;
+  font-weight: 800;
+}
+
 .field-label {
   display: inline-flex;
   align-items: center;
@@ -311,6 +317,31 @@ input:focus,
 select:focus {
   border-color: var(--primary-color);
   box-shadow: 0 0 0 3px rgba(11, 95, 89, 0.12);
+}
+
+.key-input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px;
+  gap: 4px;
+  align-items: center;
+}
+
+.key-clear-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--primary-color);
+  font-size: 15px;
+}
+
+.key-clear-button:hover,
+.key-clear-button:focus-visible,
+.key-clear-button:active {
+  background: transparent;
 }
 
 .header-action-button.is-set {
@@ -370,7 +401,7 @@ select:focus {
   row-gap: 0;
   margin: 16px 0 0;
   border: 0;
-  padding: 0;
+  padding: 0 0 4px;
 }
 
 .model-choice-field legend {
@@ -381,17 +412,35 @@ select:focus {
   white-space: nowrap;
 }
 
+.model-choice-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  cursor: pointer;
+}
+
 .model-switch {
   position: relative;
   display: grid;
   width: 148px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  justify-self: center;
   overflow: hidden;
   border: 0;
   border-radius: 999px;
   background: #f8fafc;
   margin-top: 5px;
+}
+
+.model-choice-hint {
+  display: inline-block;
+  align-self: center;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: pre;
+  transform: translateY(2px);
 }
 
 .model-switch::after {
