@@ -199,13 +199,13 @@ const elements = {
   apiKeyCheck: document.querySelector("#api-key-check"),
   targetLanguage: document.querySelector("#target-language"),
   imageInput: document.querySelector("#image-input"),
-  uploadZone: document.querySelector(".upload-zone"),
+  uploadSurface: document.querySelector("#upload-surface"),
+  payloadMeter: document.querySelector("#payload-meter"),
+  photoMetaRow: document.querySelector(".photo-meta-row"),
   analyzeButton: document.querySelector("#analyze-button"),
   clearButton: document.querySelector("#clear-button"),
   compressAllButton: document.querySelector("#compress-all-button"),
-  uploadHeaderTools: document.querySelector(".upload-header-tools"),
   fileList: document.querySelector("#file-list"),
-  payloadMeter: document.querySelector("#payload-meter"),
   oversizePanel: document.querySelector("#oversize-panel"),
   oversizeMessage: document.querySelector("#oversize-message"),
   batchButton: document.querySelector("#batch-button"),
@@ -216,6 +216,7 @@ const elements = {
   progressFill: document.querySelector("#progress-fill"),
   resultsTabs: document.querySelector("#results-tabs"),
   resultsList: document.querySelector("#results-list"),
+  resultsSection: document.querySelector("#results-section"),
   copyButton: document.querySelector("#copy-button"),
   noteOverlay: document.querySelector("#note-overlay"),
   noteCloseButton: document.querySelector("#note-close-button"),
@@ -321,26 +322,27 @@ function attachEvents() {
   elements.keyModalClear.addEventListener("click", clearApiKeyFromModal);
   elements.modelChoiceField.addEventListener("click", toggleKeyModalModelChoice);
   window.addEventListener("hashchange", syncApiKeyFromHash);
-  elements.uploadHeaderTools.addEventListener("click", triggerUploadFromEmptyState);
-  elements.uploadHeaderTools.addEventListener("keydown", triggerUploadFromEmptyState);
-
   elements.imageInput.addEventListener("change", (event) => {
     addFiles(Array.from(event.target.files || []));
     elements.imageInput.value = "";
   });
 
-  elements.uploadZone.addEventListener("dragover", (event) => {
+  elements.uploadSurface.addEventListener("dragover", (event) => {
     event.preventDefault();
-    elements.uploadZone.classList.add("drag-over");
+    elements.uploadSurface.classList.add("drag-over");
   });
 
-  elements.uploadZone.addEventListener("dragleave", () => {
-    elements.uploadZone.classList.remove("drag-over");
+  elements.uploadSurface.addEventListener("dragleave", (event) => {
+    if (elements.uploadSurface.contains(event.relatedTarget)) {
+      return;
+    }
+
+    elements.uploadSurface.classList.remove("drag-over");
   });
 
-  elements.uploadZone.addEventListener("drop", (event) => {
+  elements.uploadSurface.addEventListener("drop", (event) => {
     event.preventDefault();
-    elements.uploadZone.classList.remove("drag-over");
+    elements.uploadSurface.classList.remove("drag-over");
     addFiles(Array.from(event.dataTransfer.files || []));
   });
 
@@ -466,6 +468,7 @@ function attachEvents() {
   elements.imageViewerViewport.addEventListener("pointerup", endImageViewerDrag);
   elements.imageViewerViewport.addEventListener("pointercancel", endImageViewerDrag);
   window.addEventListener("resize", handleImageViewerResize);
+  window.addEventListener("resize", updateResultTabsOverflowState);
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !elements.noteOverlay.hidden) {
@@ -551,17 +554,12 @@ function addFiles(files) {
 
 function renderFiles() {
   elements.fileList.innerHTML = "";
-
-  if (state.files.length === 0) {
-    elements.fileList.hidden = true;
-    updatePayloadMeter();
-    return;
-  }
-
-  elements.fileList.hidden = false;
+  elements.fileList.hidden = state.files.length === 0;
+  elements.uploadSurface.classList.toggle("is-empty", state.files.length === 0);
+  elements.photoMetaRow.hidden = state.files.length === 0;
 
   if (!state.files.some((entry) => entry.id === state.activeImageId)) {
-    state.activeImageId = state.files[0].id;
+    state.activeImageId = state.files[0]?.id || "";
   }
 
   const fragment = document.createDocumentFragment();
@@ -592,39 +590,56 @@ function renderFiles() {
     fallback.className = "image-thumb-fallback";
     fallback.textContent = "IMG";
 
-    const status = document.createElement("span");
-    status.className = "image-process-status";
-    status.setAttribute("aria-hidden", "true");
-    const statusIconName = getImageStatusIconName(entry.status);
-    if (statusIconName) {
-      const icon = document.createElement("span");
-      icon.className = "material-symbols-outlined";
-      icon.setAttribute("aria-hidden", "true");
-      icon.textContent = statusIconName;
-      status.append(icon);
+    frame.append(image, fallback);
+
+    tabButton.setAttribute("aria-label", `${entry.name}. ${getImageMeta(entry)}`);
+    tabButton.append(frame);
+
+    item.append(tabButton, createSlideDeleteButton(entry));
+
+    const retryButton = createSlideRetryButton(entry);
+    if (retryButton) {
+      item.append(retryButton);
     }
 
-    frame.append(image, fallback, status);
-
-    const name = document.createElement("span");
-    name.className = "image-slide-name";
-    name.textContent = entry.name;
-
-    const meta = document.createElement("span");
-    meta.className = "image-slide-meta";
-    meta.textContent = getImageMeta(entry);
-
-    tabButton.append(frame, name, meta);
-
-    const actions = createImageActions(entry);
-
-    item.append(tabButton, actions);
     fragment.append(item);
   });
+
+  if (state.files.length > 0) {
+    fragment.append(createAddMoreTile());
+  }
 
   elements.fileList.append(fragment);
   updatePayloadMeter();
   scrollActiveCarouselItemIntoView();
+}
+
+function createAddMoreTile() {
+  const item = document.createElement("li");
+  item.className = "image-slide add-more-slide";
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "add-more-button";
+  button.setAttribute("aria-label", "Add more menu images");
+  button.title = "Add more menu images";
+  button.disabled = state.isBusy;
+  button.addEventListener("click", () => {
+    elements.imageInput.click();
+  });
+
+  const icon = document.createElement("span");
+  icon.className = "material-symbols-outlined add-more-icon";
+  icon.setAttribute("aria-hidden", "true");
+  icon.textContent = "add_a_photo";
+
+  const label = document.createElement("span");
+  label.className = "add-more-label";
+  label.textContent = "Add photo";
+
+  button.append(icon, label);
+  item.append(button);
+  return item;
 }
 
 function removeFile(id) {
@@ -648,37 +663,43 @@ function removeFile(id) {
   saveProcessedResults();
 }
 
-function createImageActions(entry) {
-  const actions = document.createElement("div");
-  actions.className = "image-slide-actions";
-
-  const wasSubmitted = isRetryEntry(entry);
-  const actionLabel = wasSubmitted ? "Retry" : "Analyze";
-  const actionIcon = wasSubmitted ? "fa-rotate-right" : "fa-magnifying-glass";
-  const analyzeButton = createImageActionButton(actionLabel, actionIcon, () => analyzeImage(entry.id));
-  analyzeButton.disabled = state.isBusy || isEntryOversized(entry);
-  analyzeButton.title = isEntryOversized(entry) ? "Compress this image first" : `${actionLabel} ${entry.name}`;
-
-  const removeButton = createImageActionButton("Delete", "fa-xmark", () => removeFile(entry.id), "is-danger is-icon-only");
-  removeButton.disabled = state.isBusy;
-
-  actions.append(analyzeButton, removeButton);
-  return actions;
-}
-
-function createImageActionButton(label, iconClass, onClick, variant = "") {
+function createSlideDeleteButton(entry) {
   const button = document.createElement("button");
   button.type = "button";
-  button.className = `image-action-chip${variant ? ` ${variant}` : ""}`;
-  button.setAttribute("aria-label", label);
-
-  const labelElement = document.createElement("span");
-  labelElement.textContent = label;
-  button.append(createIcon(iconClass), labelElement);
+  button.className = "slide-delete-button";
+  button.setAttribute("aria-label", `Delete ${entry.name}`);
+  button.title = `Delete ${entry.name}`;
+  button.append(createIcon("fa-xmark"));
+  button.disabled = state.isBusy;
   button.addEventListener("click", (event) => {
     event.stopPropagation();
-    onClick();
+    removeFile(entry.id);
   });
+
+  return button;
+}
+
+function createSlideRetryButton(entry) {
+  if (!isRetryEntry(entry) && !isEntryOversized(entry)) {
+    return null;
+  }
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `slide-retry-button${entry.status === "error" ? " is-error" : ""}`;
+  button.append(
+    createIcon(isRetryEntry(entry) ? "fa-rotate-right" : "fa-magnifying-glass"),
+    createActionLabel(isRetryEntry(entry) ? "Retry" : "Analyze"),
+  );
+  button.disabled = state.isBusy || entry.status === "processing" || isEntryOversized(entry);
+  button.title = isEntryOversized(entry)
+    ? "Compress this image first"
+    : `${isRetryEntry(entry) ? "Retry" : "Analyze"} ${entry.name}`;
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    analyzeImage(entry.id);
+  });
+
   return button;
 }
 
@@ -698,22 +719,28 @@ function handleImageThumbClick(id) {
   selectImage(id);
 }
 
+function createActionLabel(text) {
+  const label = document.createElement("span");
+  label.textContent = text;
+  return label;
+}
+
+function analyzeImage(id) {
+  const entry = state.files.find((fileEntry) => fileEntry.id === id);
+  if (!entry || state.isBusy || entry.status === "processing" || isEntryOversized(entry)) {
+    return;
+  }
+
+  state.activeImageId = id;
+  analyzeImages({ entries: [entry], forceCompress: false });
+}
+
 function selectImage(id) {
   state.activeImageId = id;
   renderFiles();
   renderResults();
   renderCart();
   scheduleUploadedPhotosSave();
-}
-
-function analyzeImage(id) {
-  const entry = state.files.find((fileEntry) => fileEntry.id === id);
-  if (!entry) {
-    return;
-  }
-
-  state.activeImageId = id;
-  analyzeImages({ entries: [entry], forceCompress: false });
 }
 
 function openImageViewer(id) {
@@ -1845,6 +1872,12 @@ function getImageMeta(entry) {
 function renderResults() {
   elements.resultsList.innerHTML = "";
   elements.copyButton.disabled = !hasAnyResults();
+
+  elements.resultsSection.hidden = state.files.length === 0;
+  if (elements.resultsSection.hidden) {
+    return;
+  }
+
   renderChromeTabs();
 
   const activeEntry = getActiveEntry();
@@ -2020,6 +2053,20 @@ function renderChromeTabs() {
 
   elements.resultsTabs.append(fragment);
   scrollActiveResultTabIntoView();
+  updateResultTabsOverflowState();
+}
+
+function updateResultTabsOverflowState() {
+  window.requestAnimationFrame(() => {
+    const tabs = elements.resultsTabs;
+
+    if (!tabs || tabs.hidden || !tabs.isConnected) {
+      return;
+    }
+
+    const overflows = tabs.scrollWidth > tabs.clientWidth + 1;
+    elements.resultsList.classList.toggle("is-tabs-overflowing", overflows);
+  });
 }
 
 function scrollActiveCarouselItemIntoView() {
@@ -3169,19 +3216,6 @@ function updateKeyModalModelChoice() {
   setKeyModalModelChoice(getSelectedModelChoice());
 }
 
-function triggerUploadFromEmptyState(event) {
-  if (state.files.length > 0 || state.isBusy) {
-    return;
-  }
-
-  if (event.type === "keydown" && event.key !== "Enter" && event.key !== " ") {
-    return;
-  }
-
-  event.preventDefault();
-  elements.imageInput.click();
-}
-
 async function analyzeImages({ entries, forceCompress }) {
   if (state.isBusy) {
     return;
@@ -3516,32 +3550,18 @@ function estimateRequestBytes(entries) {
 }
 
 function updatePayloadMeter() {
-  const uploadHeaderTools = elements.uploadHeaderTools;
+  elements.compressAllButton.disabled = true;
+  elements.compressAllButton.hidden = true;
 
   if (state.files.length === 0) {
-    elements.payloadMeter.textContent = "Add images to start";
-    elements.compressAllButton.disabled = true;
-    elements.compressAllButton.hidden = true;
-    uploadHeaderTools.classList.add("is-empty");
-    uploadHeaderTools.setAttribute("role", "button");
-    uploadHeaderTools.setAttribute("tabindex", "0");
-    uploadHeaderTools.setAttribute("aria-label", "Add menu images");
-    uploadHeaderTools.title = "Add menu images";
+    elements.payloadMeter.textContent = "";
     return;
   }
 
-  elements.compressAllButton.hidden = false;
-  uploadHeaderTools.classList.remove("is-empty");
-  uploadHeaderTools.removeAttribute("role");
-  uploadHeaderTools.removeAttribute("tabindex");
-  uploadHeaderTools.removeAttribute("aria-label");
-  uploadHeaderTools.removeAttribute("title");
+  const totalBytes = state.files.reduce((total, entry) => total + entry.workingFile.size, 0);
+  const count = state.files.length;
+  elements.payloadMeter.textContent = `${count} photo${count === 1 ? "" : "s"} · ${formatBytes(totalBytes)}`;
 
-  const totalImageBytes = state.files.reduce((total, entry) => total + entry.workingFile.size, 0);
-  const oversizedCount = state.files.filter(isEntryOversized).length;
-  const oversizedLabel = oversizedCount > 0 ? ` • ${oversizedCount} oversized` : "";
-
-  elements.payloadMeter.textContent = `${formatBytes(totalImageBytes)} total${oversizedLabel}`;
   updateCompressionControls();
 }
 
@@ -3789,7 +3809,8 @@ function setBusy(isBusy) {
 
 function updateCompressionControls() {
   const canCompress = state.files.some((entry) => !entry.wasCompressed);
-  elements.compressAllButton.disabled = state.isBusy || !canCompress;
+  elements.compressAllButton.disabled = true;
+  elements.compressAllButton.hidden = true;
   elements.compressButton.disabled = state.isBusy || !canCompress;
 }
 

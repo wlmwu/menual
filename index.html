@@ -31,79 +31,73 @@
       </header>
 
       <form id="translator-form">
-        <section class="app-card">
-          <div class="card-header-bar">
-            <span>Translate setup</span>
-            <button id="api-key-button" class="header-action-button" type="button" aria-label="Gemini settings">
-              <i class="fa-solid fa-key" aria-hidden="true"></i>
-              <span id="api-key-state">Flash</span>
-              <i id="api-key-check" class="fa-solid fa-check key-check-icon" aria-hidden="true" hidden></i>
-            </button>
-          </div>
-          <div class="card-body settings-stack">
-            <input id="api-key" name="apiKey" type="hidden" />
+        <section class="setup-strip" aria-label="Translate setup">
+          <input id="api-key" name="apiKey" type="hidden" />
 
-            <label class="field select-field" for="target-language">
-              <span class="field-label">
-                <span class="material-symbols-outlined" aria-hidden="true">translate</span>
-                <span>Translate to</span>
-              </span>
-              <span class="select-control">
-                <select id="target-language" name="targetLanguage"></select>
-              </span>
-            </label>
-          </div>
+          <label class="setup-chip select-chip" for="target-language">
+            <span class="material-symbols-outlined" aria-hidden="true">translate</span>
+            <span class="chip-select-control">
+              <select id="target-language" name="targetLanguage"></select>
+            </span>
+          </label>
+
+          <button id="api-key-button" class="setup-chip settings-chip" type="button" aria-label="Gemini settings">
+            <i class="fa-solid fa-key" aria-hidden="true"></i>
+            <span class="setup-chip-label">Gemini</span>
+            <span id="api-key-state" class="setup-chip-value">Flash</span>
+            <i id="api-key-check" class="fa-solid fa-check key-check-icon" aria-hidden="true" hidden></i>
+          </button>
         </section>
 
-        <section class="app-card">
-          <div class="card-header-bar">
-            <span>Upload menu images</span>
-          </div>
-          <div class="card-body">
-            <div class="upload-controls-row">
-              <label class="upload-zone" for="image-input" aria-label="Add menu images" title="Add menu images">
-                <input
-                  id="image-input"
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/heic,image/heif"
-                  multiple
-                />
-                <span class="upload-icon material-symbols-outlined" aria-hidden="true">add_a_photo</span>
-              </label>
-              <div class="upload-header-tools">
-                <span id="payload-meter" class="payload-meter">Add images to start</span>
-                <button
-                  id="compress-all-button"
-                  class="compress-chip"
-                  type="button"
-                  aria-label="Compress images"
-                  title="Compress images"
-                  disabled
-                >
-                  <span class="material-symbols-outlined" aria-hidden="true">compress</span>
-                  <span>Compress</span>
-                </button>
-              </div>
-            </div>
-            <ul
-              id="file-list"
-              class="image-carousel"
-              tabindex="-1"
-              role="tablist"
-              aria-label="Uploaded images"
-              aria-live="polite"
-            ></ul>
+        <section id="upload-surface" class="upload-surface is-empty" aria-label="Upload menu images">
+          <input
+            id="image-input"
+            class="upload-input"
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/heic,image/heif"
+            multiple
+          />
 
-            <div class="action-buttons-row">
-              <button id="analyze-button" class="btn-primary" type="submit">
-                <span class="material-symbols-outlined" aria-hidden="true">scan</span>
-                <span>Translate</span>
-              </button>
-              <button id="clear-button" class="btn-outline" type="button">
-                <i class="fa-solid fa-trash" aria-hidden="true"></i>
-                <span>Clear</span>
-              </button>
-            </div>
+          <label class="upload-zone" for="image-input" aria-label="Add menu images" title="Add menu images">
+            <span class="upload-zone-content">
+              <span class="upload-icon material-symbols-outlined" aria-hidden="true">add_a_photo</span>
+              <span class="upload-zone-title upload-zone-title-empty">Drop menu photos here</span>
+            </span>
+          </label>
+
+          <div class="photo-meta-row" hidden>
+            <span id="payload-meter" class="payload-meter"></span>
+            <button
+              id="compress-all-button"
+              class="compress-chip"
+              type="button"
+              aria-label="Compress images"
+              title="Compress images"
+              disabled
+            >
+              <span class="material-symbols-outlined" aria-hidden="true">compress</span>
+              <span>Compress</span>
+            </button>
+            <button id="clear-button" class="clear-link-button" type="button">
+              <i class="fa-solid fa-trash" aria-hidden="true"></i>
+              <span>Clear All</span>
+            </button>
+          </div>
+
+          <ul
+            id="file-list"
+            class="image-carousel"
+            tabindex="-1"
+            role="tablist"
+            aria-label="Uploaded images"
+            aria-live="polite"
+          ></ul>
+
+          <div class="action-buttons-row">
+            <button id="analyze-button" class="btn-primary" type="submit">
+              <span class="material-symbols-outlined" aria-hidden="true">scan</span>
+              <span>Translate</span>
+            </button>
           </div>
         </section>
       </form>
@@ -129,17 +123,13 @@
         </div>
       </section>
 
-      <section class="app-card results-card" aria-labelledby="results-title">
-        <div class="card-header-bar">
-          <span id="results-title">Results</span>
-          <button id="copy-button" class="header-action-button is-icon-only" type="button" disabled aria-label="Copy results">
-            <i class="fa-regular fa-copy" aria-hidden="true"></i>
-          </button>
-        </div>
-        <div class="card-body">
-          <div id="results-tabs" class="chrome-tabs" role="tablist" aria-label="Image result tabs"></div>
-          <div id="results-list" class="results-list" aria-live="polite"></div>
-        </div>
+      <section id="results-section" aria-label="Results" hidden>
+        <!-- Copy button kept in the DOM (hidden) pending a placement decision. -->
+        <button id="copy-button" class="header-action-button is-icon-only" type="button" disabled hidden aria-label="Copy results">
+          <i class="fa-regular fa-copy" aria-hidden="true"></i>
+        </button>
+        <div id="results-tabs" class="chrome-tabs" role="tablist" aria-label="Image result tabs"></div>
+        <div id="results-list" class="results-list" aria-live="polite"></div>
       </section>
     </div>
 
