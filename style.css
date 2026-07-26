@@ -1705,8 +1705,8 @@ select:focus {
   display: block;
   width: fit-content;
   height: fit-content;
-  max-width: calc(100vw - 24px);
-  max-height: calc(100dvh - 160px);
+  max-width: none;
+  max-height: none;
   padding: 0;
   background: transparent;
   box-shadow: none;
@@ -1715,14 +1715,12 @@ select:focus {
 .image-viewer-shell {
   position: relative;
   display: inline-block;
-  max-width: calc(100vw - 24px);
-  max-height: calc(100dvh - 160px);
 }
 
 .image-viewer-close-button {
-  position: fixed;
-  top: 12px;
-  left: 12px;
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
   display: inline-flex;
   align-items: center;
   justify-content: center;

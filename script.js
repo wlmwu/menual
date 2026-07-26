@@ -462,13 +462,19 @@ function attachEvents() {
       closeImageViewer();
     }
   });
-  elements.imageViewerViewport.addEventListener("click", toggleImageViewerZoom);
+  elements.imageViewerViewport.addEventListener("click", (event) => {
+    if (!hasFinePointer()) {
+      return;
+    }
+
+    toggleImageViewerZoom(event);
+  });
   elements.imageViewerViewport.addEventListener("mousemove", updateImageViewerPanFromMouse);
   elements.imageViewerViewport.addEventListener("pointerdown", startImageViewerDrag);
   elements.imageViewerViewport.addEventListener("pointermove", moveImageViewerDrag);
   elements.imageViewerViewport.addEventListener("pointerup", endImageViewerDrag);
   elements.imageViewerViewport.addEventListener("pointercancel", endImageViewerDrag);
-  window.addEventListener("resize", handleImageViewerResize);
+  window.addEventListener("orientationchange", handleImageViewerOrientationChange);
   window.addEventListener("resize", updateResultTabsOverflowState);
 
   document.addEventListener("keydown", (event) => {
@@ -492,16 +498,6 @@ function attachEvents() {
       closeImageViewer();
     }
   });
-}
-
-function handleImageViewerResize() {
-  if (elements.imageViewerModal.hidden) {
-    return;
-  }
-
-  fitImageViewerToScreen();
-  sizeImageViewerToFit();
-  positionImageViewerClose();
 }
 
 function addFiles(files) {
@@ -769,7 +765,6 @@ function openImageViewer(id) {
     state.imageViewer.naturalHeight = elements.imageViewerImg.naturalHeight || 0;
     fitImageViewerToScreen();
     sizeImageViewerToFit();
-    positionImageViewerClose();
   };
 
   elements.imageViewerImg.onload = handleLoad;
@@ -785,26 +780,6 @@ function closeImageViewer() {
   elements.imageViewerViewport.classList.remove("is-zoomed");
   elements.imageViewerModal.hidden = true;
   disableViewportUserZoom();
-}
-
-function positionImageViewerClose() {
-  if (!elements.imageViewerPanel || !elements.imageViewerClose || elements.imageViewerModal.hidden) {
-    return;
-  }
-
-  const rect = elements.imageViewerPanel.getBoundingClientRect();
-  const buttonSize = 40;
-  const padding = 8;
-  const desiredX = rect.right + 8;
-  const desiredY = rect.top - 40;
-
-  const maxX = Math.max(padding, window.innerWidth - buttonSize - padding);
-  const maxY = Math.max(padding, window.innerHeight - buttonSize - padding);
-  const clampedX = Math.min(maxX, Math.max(padding, desiredX));
-  const clampedY = Math.min(maxY, Math.max(padding, desiredY));
-
-  elements.imageViewerClose.style.left = `${clampedX}px`;
-  elements.imageViewerClose.style.top = `${clampedY}px`;
 }
 
 function sizeImageViewerToFit() {
@@ -862,6 +837,19 @@ function setImageViewerZoom(nextZoom) {
   updateImageViewerTransform();
 }
 
+function getImageViewerAvailableSize() {
+  const root = document.documentElement;
+  const width = root.clientWidth || window.innerWidth || 1;
+  const height = root.clientHeight || window.innerHeight || 1;
+
+  const verticalGutter = Math.min(160, Math.max(72, Math.round(height * 0.18)));
+
+  return {
+    width: Math.max(1, width - 24),
+    height: Math.max(1, height - verticalGutter),
+  };
+}
+
 function fitImageViewerToScreen() {
   const { naturalWidth, naturalHeight } = state.imageViewer;
 
@@ -874,8 +862,7 @@ function fitImageViewerToScreen() {
     return;
   }
 
-  const availableWidth = Math.max(1, window.innerWidth - 24);
-  const availableHeight = Math.max(1, window.innerHeight - 160);
+  const { width: availableWidth, height: availableHeight } = getImageViewerAvailableSize();
   const scaleX = availableWidth / naturalWidth;
   const scaleY = availableHeight / naturalHeight;
   state.imageViewer.fitZoom = Math.min(1, scaleX, scaleY);
@@ -883,6 +870,40 @@ function fitImageViewerToScreen() {
   state.imageViewer.panX = 0;
   state.imageViewer.panY = 0;
   updateImageViewerTransform();
+}
+
+function refitImageViewerAfterRotation() {
+  const { naturalWidth, naturalHeight, fitZoom: previousFitZoom, zoom } = state.imageViewer;
+
+  if (!naturalWidth || !naturalHeight) {
+    return;
+  }
+
+  const { width: availableWidth, height: availableHeight } = getImageViewerAvailableSize();
+  const nextFitZoom = Math.min(1, availableWidth / naturalWidth, availableHeight / naturalHeight);
+  const zoomRatio = previousFitZoom > 0 ? zoom / previousFitZoom : 1;
+
+  state.imageViewer.fitZoom = nextFitZoom;
+  state.imageViewer.zoom = Math.min(6, Math.max(nextFitZoom, nextFitZoom * zoomRatio));
+
+  const panScale = previousFitZoom > 0 ? nextFitZoom / previousFitZoom : 1;
+  state.imageViewer.panX *= panScale;
+  state.imageViewer.panY *= panScale;
+
+  sizeImageViewerToFit();
+  updateImageViewerTransform();
+}
+
+function handleImageViewerOrientationChange() {
+  if (elements.imageViewerModal.hidden) {
+    return;
+  }
+
+  window.setTimeout(() => {
+    if (!elements.imageViewerModal.hidden) {
+      refitImageViewerAfterRotation();
+    }
+  }, 250);
 }
 
 function toggleImageViewerZoom(event, { skipSuppress = false } = {}) {
@@ -986,13 +1007,8 @@ function moveImageViewerDrag(event) {
 
 function endImageViewerDrag(event) {
   if (state.imageViewer.tapPointerId === event.pointerId) {
-    const shouldToggle = !state.imageViewer.tapMoved && !elements.imageViewerModal.hidden;
     state.imageViewer.tapPointerId = null;
     state.imageViewer.tapMoved = false;
-    if (shouldToggle) {
-      toggleImageViewerZoom(event, { skipSuppress: true });
-      state.imageViewer.suppressClickUntil = Date.now() + 600;
-    }
   }
 
   if (state.imageViewer.pointerId === event.pointerId) {
@@ -2148,6 +2164,14 @@ function scrollChildIntoHorizontalView(container, child) {
 
 function prefersReducedMotion() {
   return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function hasFinePointer() {
+  if (typeof window.matchMedia !== "function") {
+    return true;
+  }
+
+  return window.matchMedia("(hover: hover) and (pointer: fine)").matches;
 }
 
 function renderResultMessage(message) {
