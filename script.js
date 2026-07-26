@@ -190,6 +190,7 @@ const state = {
 let photoStorageDbPromise = null;
 const photoDataUrlCache = new WeakMap();
 const photoDataUrlPromiseCache = new WeakMap();
+const photoBytesCache = new WeakMap();
 
 const elements = {
   form: document.querySelector("#translator-form"),
@@ -1138,9 +1139,10 @@ async function restoreUploadedPhotos() {
 }
 
 function restoreUploadedPhotoEntry(entry) {
-  const workingFile =
+  const fromBlob =
     normalizeRestoredPhotoFile(entry?.workingFile, entry?.name, entry?.type) ||
-    dataUrlToFile(entry?.workingFileDataUrl, entry?.name, entry?.type);
+    bytesToFile(entry?.workingFileBytes, entry?.name, entry?.type);
+  const workingFile = fromBlob || dataUrlToFile(entry?.workingFileDataUrl, entry?.name, entry?.type);
 
   if (!workingFile) {
     return null;
@@ -1229,6 +1231,20 @@ function doesProcessedResultMatchFile(resultEntry, fileEntry) {
   );
 }
 
+function bytesToFile(bytes, name, type) {
+  if (!bytes) {
+    return null;
+  }
+
+  const buffer = bytes instanceof ArrayBuffer ? bytes : bytes.buffer instanceof ArrayBuffer ? bytes : null;
+  
+  if (!buffer) {
+    return null;
+  }
+
+  return new File([buffer], name || "menu-image", { type: type || "image/jpeg" });
+}
+
 function normalizeRestoredPhotoFile(value, name, type) {
   if (!(value instanceof Blob)) {
     return null;
@@ -1287,7 +1303,9 @@ async function saveUploadedPhotosNow() {
 
     const snapshot = createUploadedPhotoSnapshot();
     const saveResults = await Promise.allSettled([
-      withPhotoStorageTimeout(writeUploadedPhotoSnapshotRecord(snapshot)),
+      withPhotoStorageTimeout(
+        createStorableSnapshot(snapshot).then(writeUploadedPhotoSnapshotRecord),
+      ),
       writeUploadedPhotoSessionSnapshot(snapshot),
     ]);
 
@@ -1337,8 +1355,19 @@ function createUploadedPhotoSnapshot() {
   };
 }
 
-function serializeUploadedPhotoEntry(entry) {
-  return {
+async function createStorableSnapshot(snapshot) {
+  const files = await Promise.all(
+    snapshot.files.map(async (entry) => ({
+      ...entry,
+      workingFile: undefined,
+      workingFileBytes: await fileToArrayBuffer(entry.workingFile),
+    })),
+  );
+
+  return { ...snapshot, files };
+}
+
+function serializeUploadedPhotoEntry(entry) { return {
     id: entry.id,
     name: entry.name,
     type: entry.type,
@@ -3693,6 +3722,37 @@ function fileToBase64(file) {
     const commaIndex = value.indexOf(",");
     return commaIndex >= 0 ? value.slice(commaIndex + 1) : value;
   });
+}
+
+function fileToArrayBuffer(file) {
+  if (!(file instanceof Blob)) {
+    return Promise.resolve(null);
+  }
+
+  if (photoBytesCache.has(file)) {
+    return photoBytesCache.get(file);
+  }
+
+  const promise = new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const buffer = reader.result;
+
+      if (!buffer) {
+        reject(new Error(`Could not read ${file.name || "image"}.`));
+        return;
+      }
+
+      resolve(buffer);
+    };
+    reader.onerror = () => reject(new Error(`Could not read ${file.name || "image"}.`));
+    reader.readAsArrayBuffer(file);
+  });
+
+  photoBytesCache.set(file, promise);
+  promise.catch(() => photoBytesCache.delete(file));
+
+  return promise;
 }
 
 function fileToDataUrl(file) {
