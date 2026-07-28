@@ -18,6 +18,11 @@ const CART_RECORD_ID = "cart";
 const CART_SESSION_STORAGE_KEY = "menual.cart";
 const PHOTO_STORAGE_SAVE_DELAY_MS = 100;
 const PHOTO_STORAGE_TIMEOUT_MS = 1200;
+const SHARECEIPT_URL = "https://wlmwu.github.io/shareceipt/";
+const HANDOFF_READY = "menual:ready";
+const HANDOFF_ORDER = "menual:order";
+const HANDOFF_ACK = "menual:ack";
+const HANDOFF_TIMEOUT_MS = 10000;
 const LARGE_IMAGE_WARNING_BYTES = 2 * 1024 * 1024;
 const INLINE_PAYLOAD_LIMIT_BYTES = 20 * 1024 * 1024;
 const PAYLOAD_SAFETY_LIMIT_BYTES = 19 * 1024 * 1024;
@@ -236,6 +241,7 @@ const elements = {
   orderList: document.querySelector("#order-list"),
   orderTotalRow: document.querySelector("#order-total-row"),
   orderTotalAmount: document.querySelector("#order-total-amount"),
+  splitBillButton: document.querySelector("#split-bill-button"),
   appModal: document.querySelector("#app-modal"),
   appModalClose: document.querySelector("#app-modal-close"),
   appModalBody: document.querySelector("#app-modal-body"),
@@ -435,6 +441,7 @@ function attachEvents() {
   elements.orderBarButton.addEventListener("click", openOrderModal);
   elements.orderModalClose.addEventListener("click", closeOrderModal);
   elements.orderCopyButton.addEventListener("click", copyOrderText);
+  elements.splitBillButton.addEventListener("click", sendOrderToShareceipt);
   elements.orderModal.addEventListener("click", (event) => {
     if (event.target === elements.orderModal) {
       closeOrderModal();
@@ -2829,6 +2836,7 @@ function renderCart() {
   elements.orderModalCount.textContent = itemCountText;
   elements.orderCopyButton.hidden = itemCount === 0;
   elements.orderCopyButton.disabled = itemCount === 0;
+  elements.splitBillButton.hidden = itemCount === 0;
   elements.orderTotalRow.hidden = !total;
   elements.orderTotalAmount.textContent = total ? formatCartAmount(total) : "";
   elements.orderList.classList.toggle("has-total", Boolean(total));
@@ -2953,6 +2961,90 @@ function openOrderModal() {
 
 function closeOrderModal() {
   elements.orderModal.hidden = true;
+}
+
+function buildHandoffPayload() {
+  const items = state.cart.map((cartItem) => {
+    const priceText = getDisplayPrice(cartItem);
+    const price = priceText ? parseCartPrice(priceText) : null;
+
+    return {
+      originalName: cartItem.originalText || "",
+      translatedName: cartItem.translatedText || "",
+      quantity: cartItem.quantity,
+      unitAmount: price ? price.amount : null,
+      priceText,
+    };
+  });
+
+  return {
+    type: HANDOFF_ORDER,
+    version: 1,
+    sentAt: Date.now(),
+    currency: getHandoffCurrency(),
+    apiKey: elements.apiKey.value.trim(),
+    items,
+  };
+}
+
+function getHandoffCurrency() {
+  for (const cartItem of state.cart) {
+    const priceText = getDisplayPrice(cartItem);
+    const price = priceText ? parseCartPrice(priceText) : null;
+    const symbol = price ? (price.prefix || price.suffix).trim() : "";
+
+    if (symbol) {
+      return symbol;
+    }
+  }
+
+  return "";
+}
+
+function sendOrderToShareceipt() {
+  if (state.cart.length === 0) {
+    return;
+  }
+
+  const targetOrigin = new URL(SHARECEIPT_URL, window.location.href).origin;
+  const tab = window.open(SHARECEIPT_URL, "_blank");
+
+  if (!tab) {
+    setStatus("Allow pop-ups to send this order to Shareceipt.", "error");
+    return;
+  }
+
+  const payload = buildHandoffPayload();
+  let settled = false;
+
+  const onMessage = (event) => {
+    if (event.source !== tab) {
+      return;
+    }
+
+    if (event.data?.type === HANDOFF_READY) {
+      tab.postMessage(payload, targetOrigin);
+      return;
+    }
+
+    if (event.data?.type === HANDOFF_ACK) {
+      settled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("message", onMessage);
+      setStatus("Order sent to Shareceipt.", "success");
+    }
+  };
+
+  const timer = window.setTimeout(() => {
+    if (settled) {
+      return;
+    }
+
+    window.removeEventListener("message", onMessage);
+    setStatus("Shareceipt did not respond. Try again.", "error");
+  }, HANDOFF_TIMEOUT_MS);
+
+  window.addEventListener("message", onMessage);
 }
 
 async function maybeSuggestCompression(entries) {

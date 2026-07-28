@@ -2069,6 +2069,16 @@ select:focus {
   display: none;
 }
 
+.order-modal-actions {
+  flex: 0 0 auto;
+  padding: 0 18px 18px;
+}
+
+.order-modal-actions .btn-primary:not([hidden]) {
+  display: flex;
+  width: 100%;
+}
+
 #order-total-amount {
   color: var(--primary-color);
   font-family: var(--font-head);
