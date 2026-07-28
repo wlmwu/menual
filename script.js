@@ -140,18 +140,30 @@ const MENU_SCHEMA = {
           },
           priceDisplay: {
             type: "string",
-            description: "A readable display version derived only from the price field, or an empty string.",
+            description: "The price rewritten to be readable in the target language: words inside it translated and non-Western numerals rewritten as digits, everything else left as the menu has it. Equal to price when there is nothing to translate or rewrite. Empty only when price is empty.",
+          },
+          priceAmount: {
+            type: ["number", "null"],
+            description: "The price as a plain number, with the menu's own decimal convention resolved. Null when the row has no price or offers several prices such as size variants.",
           },
           note: {
             type: "string",
             description: "Note in the target language only for OCR, visibility, or extraction uncertainty.",
           },
         },
-        required: ["translatedText", "originalText", "price", "priceDisplay", "note"],
+        required: ["translatedText", "originalText", "price", "priceDisplay", "priceAmount", "note"],
       },
     },
+    currency: {
+      type: "string",
+      description: "ISO 4217 code for the menu's currency, e.g., JPY, EUR, TWD. Empty string if it is cannot be determined.",
+    },
+    locale: {
+      type: "string",
+      description: "BCP 47 tag for where this menu is from, e.g., ja-JP, de-DE, zh-TW. Used to format amounts the way that place writes them. Empty string if it cannot be determined.",
+    },
   },
-  required: ["items"],
+  required: ["items", "currency", "locale"],
 };
 
 const state = {
@@ -1222,6 +1234,8 @@ async function restoreProcessedResultsIntoFiles(files) {
 
         fileEntry.status = "done";
         fileEntry.results = results;
+        fileEntry.currency = resultEntry.currency || "";
+        fileEntry.locale = resultEntry.locale || "";
         fileEntry.error = "";
         return;
       }
@@ -1534,6 +1548,8 @@ function serializeProcessedResultEntry(entry) {
     originalSize: entry.originalSize,
     workingSize: entry.workingFile.size,
     status: entry.status,
+    currency: entry.currency || "",
+    locale: entry.locale || "",
     results: entry.status === "done" ? entry.results : [],
     error: entry.status === "error" ? entry.error || "" : "",
   };
@@ -1655,6 +1671,7 @@ function restoreCartSnapshotItem(item, entriesById) {
     translatedText: matchingResult.translatedText || item.translatedText || "",
     price: matchingResult.price || item.price || "",
     priceDisplay: matchingResult.priceDisplay || item.priceDisplay || matchingResult.price || item.price || "",
+    priceAmount: matchingResult.priceAmount ?? item.priceAmount ?? null,
     quantity,
   };
 }
@@ -2469,6 +2486,7 @@ function createCartItem(item, imageId, itemKey = createCartItemKey(item, imageId
     translatedText: item.translatedText || "",
     price: item.price || "",
     priceDisplay: getDisplayPrice(item),
+    priceAmount: item.priceAmount ?? null,
     quantity: 1,
   };
 }
@@ -2965,40 +2983,37 @@ function closeOrderModal() {
 
 function buildHandoffPayload() {
   const items = state.cart.map((cartItem) => {
-    const priceText = getDisplayPrice(cartItem);
-    const price = priceText ? parseCartPrice(priceText) : null;
-
     return {
       originalName: cartItem.originalText || "",
       translatedName: cartItem.translatedText || "",
       quantity: cartItem.quantity,
-      unitAmount: price ? price.amount : null,
-      priceText,
+      unitAmount: cartItem.priceAmount ?? null,
+      priceText: getDisplayPrice(cartItem),
     };
   });
+
+  const source = getHandoffSource();
 
   return {
     type: HANDOFF_ORDER,
     version: 1,
     sentAt: Date.now(),
-    currency: getHandoffCurrency(),
+    currency: source.currency,
+    locale: source.locale,
     apiKey: elements.apiKey.value.trim(),
     items,
   };
 }
 
-function getHandoffCurrency() {
+function getHandoffSource() {
   for (const cartItem of state.cart) {
-    const priceText = getDisplayPrice(cartItem);
-    const price = priceText ? parseCartPrice(priceText) : null;
-    const symbol = price ? (price.prefix || price.suffix).trim() : "";
-
-    if (symbol) {
-      return symbol;
+    const entry = state.files.find((file) => file.id === cartItem.imageId);
+    if (entry?.currency && entry?.locale) {
+      return { currency: entry.currency || "", locale: entry.locale || "" };
     }
   }
 
-  return "";
+  return { currency: "", locale: "" };
 }
 
 function sendOrderToShareceipt() {
@@ -3613,7 +3628,13 @@ async function callGemini(entries, model = DEFAULT_MODEL) {
     throw new GeminiRequestError(message, response.status, model);
   }
 
-  return parseGeminiItems(payload);
+  return applyGeminiResult(entries[0], parseGeminiItems(payload));
+}
+
+function applyGeminiResult(entry, result) {
+  entry.currency = result.currency;
+  entry.locale = result.locale;
+  return result.items;
 }
 
 function buildPrompt(targetLanguage) {
@@ -3625,15 +3646,16 @@ function buildPrompt(targetLanguage) {
     "originalText: copy the visible item name and any visible description that belongs to that item, excluding prices.",
     `translatedText: faithfully translate originalText into ${targetLanguage}. Do not summarize, omit, or add explanations.`,
     "price: copy only the visible price text for that row exactly as written. Preserve visible line breaks between separate price lines. If no price is visible, use an empty string.",
-    "priceDisplay: derive only from price.",
-    "If price contains words or abbreviations such as serving size, container, unit, or variant labels, translate those words into the target language.",
-    "Convert only written numerals or non-Western digit glyphs when confident.",
-    "Do not reformat existing Western Arabic digit prices.",
-    "Keep currency signs, punctuation, decimal separators, thousands separators, spacing, and line breaks from price.",
-    "When price has multiple lines, keep the corresponding translated label and amount on the same line in priceDisplay.",
-    "Do not add information to priceDisplay from originalText, translatedText, nearby labels, or visual layout.",
-    "Do not invent missing currency symbols, units, sizes, variants, or price labels.",
-    "If priceDisplay is uncertain, copy price into priceDisplay.",
+    "priceDisplay: price rewritten to be readable in the target language. Always fill this in whenever price is non-empty.",
+    "Translate any words or abbreviations inside price - serving sizes, containers, units, variant labels - into ${targetLanguage}. For example a German \"1/8 € 5,50 Flasche € 28,00\" keeps both amounts and translates the glass and bottle labels.",
+    "Rewrite numerals that are not Western Arabic digits into Western Arabic digits, so a Japanese \"二・五〇〇円\" becomes \"2,500円\".",
+    "Leave everything else as price has it: currency signs, decimal separators, thousands separators, spacing, and line breaks. When price spans multiple lines, keep each translated label on the same line as its own amount.",
+    "When price contains nothing to translate and no numerals to rewrite, priceDisplay is simply the same text as price. That is a normal result, not a fallback.",
+    "Do not add information from originalText, translatedText, nearby labels, or visual layout, and do not invent currency symbols, units, sizes, variants, or price labels.",
+    "Leave priceDisplay empty only when price is empty.",
+    "priceAmount: the same price as a plain number. Resolve the menu's own decimal and thousands convention, so a European \"1.234,50\" is 1234.5 and \"1,234.50\" is 1234.5. Use null when the row has no price or lists several prices such as size variants.",
+    "currency: the ISO 4217 code for the menu's currency. Infer it from the language, place, and any visible signs. Use an empty string when unsure.",
+    "locale: the BCP 47 tag for where the menu is from, such as ja-JP or de-DE. Use an empty string when unsure.",
     `note: write in ${targetLanguage}. Use an empty string unless OCR, visibility, truncation, row association, or price visibility is genuinely uncertain.`,
     "If the price appears covered, obscured, pasted over, cut off, or blocked, mention that in note.",
     "Do not use note for summaries, omissions, price explanations, or translation explanations.",
@@ -3663,17 +3685,23 @@ function parseGeminiItems(payload) {
     throw new Error("Gemini returned JSON without an items array.");
   }
 
-  return data.items.map(normalizeItem).filter((item) => item.translatedText || item.originalText);
+  return {
+    items: data.items.map(normalizeItem).filter((item) => item.translatedText || item.originalText),
+    currency: stringifyField(data.currency),
+    locale: stringifyField(data.locale),
+  };
 }
 
 function normalizeItem(item) {
   const price = stringifyField(item?.price);
+  const amount = Number(item?.priceAmount);
 
   return {
     translatedText: stringifyField(item?.translatedText),
     originalText: stringifyField(item?.originalText),
     price,
     priceDisplay: stringifyField(item?.priceDisplay) || price,
+    priceAmount: Number.isFinite(amount) ? amount : null,
     note: stringifyField(item?.note),
   };
 }
