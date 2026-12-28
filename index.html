@@ -61,9 +61,28 @@
           <label class="upload-zone" for="image-input" aria-label="Add menu images" title="Add menu images">
             <span class="upload-zone-content">
               <span class="upload-icon material-symbols-outlined" aria-hidden="true">add_a_photo</span>
-              <span class="upload-zone-title upload-zone-title-empty">Drop menu photos here</span>
+              <span class="upload-zone-title upload-zone-title-empty">Add menu photos</span>
+              <span class="upload-zone-subtitle">Take a photo or choose from library</span>
             </span>
           </label>
+
+          <!-- 放在 #upload-surface 底部，有照片時靠 CSS 自動隱藏 -->
+          <div class="empty-steps" aria-hidden="true">
+            <div class="empty-step">
+              <span class="material-symbols-outlined">add_a_photo</span>
+              <span>Snap</span>
+            </div>
+            <span class="empty-step-arrow">→</span>
+            <div class="empty-step">
+              <span class="material-symbols-outlined">translate</span>
+              <span>Translate</span>
+            </div>
+            <span class="empty-step-arrow">→</span>
+            <div class="empty-step">
+              <span class="material-symbols-outlined">shopping_cart</span>
+              <span>Order</span>
+            </div>
+          </div>
 
           <div class="photo-meta-row" hidden>
             <span id="payload-meter" class="payload-meter"></span>

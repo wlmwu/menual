@@ -1164,6 +1164,68 @@ select:focus {
   outline-offset: 2px;
 }
 
+.upload-surface.is-empty .action-buttons-row {
+  display: none;
+}
+
+.upload-surface.is-empty .upload-zone {
+  min-height: 240px;
+  border: 1.5px dashed rgba(11, 95, 89, 0.32);
+  border-radius: 14px;
+  background: var(--bg-card);
+  box-shadow: var(--shadow-sm);
+}
+
+.upload-zone-subtitle {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* 極簡 3 步提示（只有空狀態顯示） */
+.upload-surface:not(.is-empty) .empty-steps {
+  display: none;
+}
+
+.empty-steps {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 28px;
+  color: var(--text-muted);
+  opacity: 0.8;
+}
+
+.empty-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.empty-step .material-symbols-outlined {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--primary-light);
+  color: var(--primary-color);
+  font-size: 20px;
+  font-variation-settings: "FILL" 0, "wght" 500, "GRAD" 0, "opsz" 20;
+}
+
+.empty-step-arrow {
+  margin-top: -18px;
+  color: var(--line-strong);
+  font-size: 14px;
+  font-weight: 700;
+}
+
 .upload-zone-content {
   display: flex;
   width: 100%;
@@ -2322,7 +2384,7 @@ select:focus {
 
   .upload-surface.is-empty .upload-zone {
     min-height: 196px;
-    border-radius: 18px;
+    border-radius: 14px;
   }
 
   .upload-surface:not(.is-empty) .upload-zone-content {
@@ -2360,10 +2422,6 @@ select:focus {
 
   .action-buttons-row {
     grid-template-columns: 1fr;
-  }
-
-  .upload-surface.is-empty .upload-zone {
-    min-height: 180px;
   }
 
   .upload-zone-title {
