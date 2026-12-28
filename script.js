@@ -7,6 +7,7 @@ const API_KEY_STORAGE_KEY = "menuTranslator.geminiApiKey";
 const API_KEY_HASH_PARAM = "key";
 const MODEL_STORAGE_KEY = "menuTranslator.geminiModel";
 const TARGET_LANGUAGE_STORAGE_KEY = "menuTranslator.targetLanguage";
+const SWIPE_HINT_STORAGE_KEY = "menuTranslator.swipeHintSeen";
 const PHOTO_STORAGE_DB_NAME = "menual.photos";
 const PHOTO_STORAGE_DB_VERSION = 1;
 const PHOTO_STORAGE_STORE_NAME = "snapshots";
@@ -198,6 +199,10 @@ const state = {
   photoSaveTimer: 0,
   photoSavePromise: Promise.resolve(),
   activeSwipe: null,
+  swipeHintShown: false,
+  swipeHintObserver: null,
+  renderedResultsKey: "",
+  renderedResultsRef: null,
   lastPayloadEstimate: 0,
   isBusy: false,
   isRestoringPhotos: false,
@@ -1939,17 +1944,32 @@ function getImageMeta(entry) {
 }
 
 function renderResults() {
-  elements.resultsList.innerHTML = "";
   elements.copyButton.disabled = !hasAnyResults();
-
   elements.resultsSection.hidden = state.files.length === 0;
+
   if (elements.resultsSection.hidden) {
+    disconnectSwipeHintObserver();
+    state.renderedResultsKey = "";
+    state.renderedResultsRef = null;
+    elements.resultsList.innerHTML = "";
     return;
   }
 
   renderChromeTabs();
 
   const activeEntry = getActiveEntry();
+  const renderKey = getActiveResultsRenderKey(activeEntry);
+  const resultsRef = activeEntry?.results || null;
+
+  // Skip rebuilding the active card list when only background tabs or busy state changed.
+  if (renderKey === state.renderedResultsKey && resultsRef === state.renderedResultsRef) {
+    return;
+  }
+
+  state.renderedResultsKey = renderKey;
+  state.renderedResultsRef = resultsRef;
+  disconnectSwipeHintObserver();
+  elements.resultsList.innerHTML = "";
 
   if (!activeEntry) {
     const empty = document.createElement("div");
@@ -1981,8 +2001,13 @@ function renderResults() {
   }
 
   const fragment = document.createDocumentFragment();
+  const shouldPeekFirstCard =
+    !state.swipeHintShown &&
+    !hasSeenSwipeHint() &&
+    !prefersReducedMotion() &&
+    state.cart.length === 0;
 
-  activeEntry.results.forEach((item) => {
+  activeEntry.results.forEach((item, index) => {
     const imageId = activeEntry.id;
     const cartItem = getCartItem(item, imageId);
     const card = document.createElement("article");
@@ -2010,6 +2035,10 @@ function renderResults() {
     const addIndicator = createSwipeIndicator("add_shopping_cart", "result-swipe-indicator is-add");
     const content = document.createElement("div");
     content.className = "menu-result-content";
+
+    if (index === 0 && shouldPeekFirstCard) {
+      observeSwipeHintPeek(card, content);
+    }
 
     const textStack = document.createElement("div");
     textStack.className = "result-text-stack";
@@ -2044,20 +2073,20 @@ function renderResults() {
       iconRow.append(imageSearchButton);
     }
 
-	    if (itemNoteText) {
-	      const noteButton = document.createElement("button");
-	      noteButton.type = "button";
-	      noteButton.className = "note-info-button";
-	      const glyph = document.createElement("span");
-	      glyph.className = "note-info-glyph";
-	      glyph.textContent = "i";
-	      noteButton.append(glyph);
-	      noteButton.title = "Show note";
-	      noteButton.setAttribute("aria-label", `Show note for ${item.translatedText || item.originalText || "this item"}`);
-	      noteButton.addEventListener("click", (event) => {
-	        event.stopPropagation();
-	        openNote(item);
-	      });
+    if (itemNoteText) {
+      const noteButton = document.createElement("button");
+      noteButton.type = "button";
+      noteButton.className = "note-info-button";
+      const glyph = document.createElement("span");
+      glyph.className = "note-info-glyph";
+      glyph.textContent = "i";
+      noteButton.append(glyph);
+      noteButton.title = "Show note";
+      noteButton.setAttribute("aria-label", `Show note for ${item.translatedText || item.originalText || "this item"}`);
+      noteButton.addEventListener("click", (event) => {
+        event.stopPropagation();
+        openNote(item);
+      });
       noteButton.addEventListener("keydown", (event) => {
         event.stopPropagation();
       });
@@ -2230,6 +2259,8 @@ function attachResultSwipe(card, item, imageId) {
     if (event.button !== 0 || event.target.closest("button")) {
       return;
     }
+
+    card.classList.remove("is-swipe-peek");
 
     state.activeSwipe = {
       card,
@@ -2451,10 +2482,91 @@ function addCartItem(item, imageId) {
     state.cart.push(createCartItem(item, imageId, itemKey));
   }
 
+  markSwipeHintSeen();
   setStatus("Added to order.", "success");
   renderResults();
   renderCart();
   saveCartSnapshot();
+}
+
+function hasSeenSwipeHint() {
+  return localStorage.getItem(SWIPE_HINT_STORAGE_KEY) === "1";
+}
+
+function markSwipeHintSeen() {
+  state.swipeHintShown = true;
+  disconnectSwipeHintObserver();
+  localStorage.setItem(SWIPE_HINT_STORAGE_KEY, "1");
+}
+
+function getActiveResultsRenderKey(activeEntry) {
+  if (!activeEntry) {
+    return "none";
+  }
+
+  const cartKey = state.cart
+    .filter((item) => item.imageId === activeEntry.id)
+    .map((item) => `${item.itemKey}:${item.quantity}`)
+    .join("|");
+
+  return [
+    activeEntry.id,
+    activeEntry.status,
+    activeEntry.processingModelLabel || "",
+    activeEntry.error || "",
+    activeEntry.results.length,
+    cartKey,
+  ].join("\u001e");
+}
+
+function triggerSwipeHintPeek(card, content) {
+  if (state.swipeHintShown || hasSeenSwipeHint() || state.cart.length > 0 || !card.isConnected) {
+    return;
+  }
+
+  state.swipeHintShown = true;
+  card.classList.add("is-swipe-peek");
+  content.addEventListener(
+    "animationend",
+    () => {
+      card.classList.remove("is-swipe-peek");
+    },
+    { once: true },
+  );
+}
+
+function observeSwipeHintPeek(card, content) {
+  disconnectSwipeHintObserver();
+
+  if (typeof IntersectionObserver !== "function") {
+    triggerSwipeHintPeek(card, content);
+    return;
+  }
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) {
+        return;
+      }
+
+      disconnectSwipeHintObserver();
+      triggerSwipeHintPeek(card, content);
+    },
+    {
+      rootMargin: "0px 0px -72px 0px",
+      threshold: 0.5,
+    },
+  );
+
+  state.swipeHintObserver = observer;
+  observer.observe(card);
+}
+
+function disconnectSwipeHintObserver() {
+  if (state.swipeHintObserver) {
+    state.swipeHintObserver.disconnect();
+    state.swipeHintObserver = null;
+  }
 }
 
 function removeOneCartItem(item, imageId) {
@@ -3422,6 +3534,7 @@ async function analyzeImages({ entries, forceCompress }) {
       entry.processingModelLabel = "";
     });
     removeCartEntriesForImages(entriesToSend.map((entry) => entry.id));
+    state.activeImageId = entriesToSend[0].id;
     updateFlatResults();
     renderResults();
     renderCart();
@@ -3436,7 +3549,6 @@ async function analyzeImages({ entries, forceCompress }) {
     for (let index = 0; index < entriesToSend.length; index += 1) {
       const entry = entriesToSend[index];
       const modelLabel = getModelLabelByApiModel(activeModel);
-      state.activeImageId = entry.id;
       entry.status = "processing";
       entry.error = "";
       entry.processingModelLabel = modelLabel;

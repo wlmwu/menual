@@ -1495,6 +1495,32 @@ select:focus {
   opacity: var(--swipe-indicator-opacity);
 }
 
+@keyframes result-swipe-peek-slide {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  30%, 62% {
+    transform: translateX(60px);
+  }
+}
+
+@keyframes result-swipe-peek-fade {
+  0%, 100% {
+    opacity: 0;
+  }
+  25%, 65% {
+    opacity: 1;
+  }
+}
+
+.menu-result-card.is-swipe-peek .menu-result-content {
+  animation: result-swipe-peek-slide 1.2s cubic-bezier(0.4, 0, 0.2, 1) 450ms both;
+}
+
+.menu-result-card.is-swipe-peek .result-swipe-indicator.is-add {
+  animation: result-swipe-peek-fade 1.2s cubic-bezier(0.4, 0, 0.2, 1) 450ms both;
+}
+
 .result-text-stack {
   display: grid;
   min-width: 0;
