@@ -392,7 +392,7 @@ function attachEvents() {
 
   elements.form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (state.isSharedMode) {
+    if (state.isSharedMode || state.isBusy) {
       return;
     }
 
@@ -413,7 +413,8 @@ function attachEvents() {
       return;
     }
 
-    analyzeImages({ entries: entriesToTranslate, forceCompress: false });
+    const entriesToCompress = await maybeSuggestCompression(entriesToTranslate);
+    analyzeImages({ entries: entriesToTranslate, entriesToCompress });
   });
 
   elements.clearButton.addEventListener("click", () => {
@@ -457,7 +458,7 @@ function attachEvents() {
       return;
     }
 
-    analyzeImages({ entries: safeEntries, forceCompress: false });
+    analyzeImages({ entries: safeEntries });
   });
 
   elements.compressAllButton.addEventListener("click", () => {
@@ -603,7 +604,6 @@ function addFiles(files) {
   renderCart();
   updateOversizePanel();
   saveUploadedPhotos();
-  maybeSuggestCompression(accepted);
 }
 
 function renderFiles() {
@@ -794,7 +794,7 @@ function analyzeImage(id) {
   }
 
   state.activeImageId = id;
-  analyzeImages({ entries: [entry], forceCompress: false });
+  analyzeImages({ entries: [entry] });
 }
 
 function selectImage(id) {
@@ -3261,7 +3261,7 @@ async function maybeSuggestCompression(entries) {
   });
 
   if (largeEntries.length === 0) {
-    return;
+    return [];
   }
 
   largeEntries.forEach((entry) => {
@@ -3269,37 +3269,29 @@ async function maybeSuggestCompression(entries) {
   });
   scheduleUploadedPhotosSave();
 
+  const totalBytes = largeEntries.reduce((sum, entry) => sum + entry.workingFile.size, 0);
   const body = document.createElement("div");
 
   const message = document.createElement("p");
   message.className = "modal-title-text";
-  message.textContent = "Compress large images first?";
+  message.textContent = largeEntries.length === 1
+    ? "Compress large image first?"
+    : `Compress ${largeEntries.length} large images first?`;
 
   const detail = document.createElement("p");
   detail.className = "modal-muted-text";
-  detail.textContent = "This can make upload and analysis faster.";
+  detail.textContent = `${formatBytes(totalBytes)} total. This can make upload and analysis faster.`;
 
   body.append(message, detail);
 
   const shouldCompress = await showAppModal({
     body,
     confirmText: "Compress",
-    cancelText: "Later",
+    cancelText: "Original",
     showCancel: true,
   });
 
-  if (!shouldCompress) {
-    return;
-  }
-
-  const largeEntryIds = new Set(largeEntries.map((entry) => entry.id));
-  const currentLargeEntries = state.files.filter((entry) => {
-    return largeEntryIds.has(entry.id) && !entry.wasCompressed;
-  });
-
-  if (currentLargeEntries.length > 0) {
-    compressUploadedImages(currentLargeEntries);
-  }
+  return shouldCompress ? largeEntries : [];
 }
 
 function openResultDetail(item) {
@@ -3573,7 +3565,7 @@ function updateKeyModalModelChoice() {
   setKeyModalModelChoice(getSelectedModelChoice());
 }
 
-async function analyzeImages({ entries, forceCompress }) {
+async function analyzeImages({ entries, entriesToCompress = [] }) {
   if (state.isBusy || state.isSharedMode) {
     return;
   }
@@ -3593,11 +3585,14 @@ async function analyzeImages({ entries, forceCompress }) {
 
   try {
     let entriesToSend = entries;
+    const targetsToCompress = entriesToCompress.filter((entry) => !entry.wasCompressed);
 
-    if (forceCompress) {
+    if (targetsToCompress.length > 0) {
       setStatus("Compressing images...");
-      entriesToSend = await compressEntries(entries);
-      replaceEntries(entriesToSend);
+      const compressedEntries = await compressEntries(targetsToCompress);
+      const compressedById = new Map(compressedEntries.map((entry) => [entry.id, entry]));
+      replaceEntries(compressedEntries);
+      entriesToSend = entries.map((entry) => compressedById.get(entry.id) || entry);
       renderFiles();
     }
 
