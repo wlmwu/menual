@@ -14,7 +14,7 @@
     />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&icon_names=add,add_a_photo,add_shopping_cart,check,close,compress,exclamation,menu_book_2,person_apron,photo_library,remove,remove_shopping_cart,scan,shopping_cart,swipe_right,takeout_dining_2,translate,universal_currency_alt"
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&icon_names=add,add_a_photo,add_shopping_cart,check,close,compress,exclamation,menu_book_2,person_apron,photo_library,remove,remove_shopping_cart,scan,share,shopping_cart,swipe_right,takeout_dining_2,translate,universal_currency_alt"
     />
     <link rel="stylesheet" href="style.css" />
   </head>
@@ -46,6 +46,11 @@
             <span class="setup-chip-label">Gemini</span>
             <span id="api-key-state" class="setup-chip-value">Flash</span>
             <i id="api-key-check" class="fa-solid fa-check key-check-icon" aria-hidden="true" hidden></i>
+          </button>
+
+          <button id="new-menu-button" class="setup-chip settings-chip new-menu-button" type="button" hidden>
+            <span class="material-symbols-outlined" aria-hidden="true">add</span>
+            <span>New menu</span>
           </button>
         </section>
 
@@ -147,7 +152,19 @@
         <button id="copy-button" class="header-action-button is-icon-only" type="button" disabled hidden aria-label="Copy results">
           <i class="fa-regular fa-copy" aria-hidden="true"></i>
         </button>
-        <div id="results-tabs" class="chrome-tabs" role="tablist" aria-label="Image result tabs"></div>
+        <div id="results-tabs-row" class="results-tabs-row" hidden>
+          <div id="results-tabs" class="chrome-tabs" role="tablist" aria-label="Image result tabs"></div>
+          <button
+            id="share-button"
+            class="share-results-button"
+            type="button"
+            aria-label="Share translated menu"
+            title="Share translated menu"
+            hidden
+          >
+            <span class="material-symbols-outlined" aria-hidden="true">share</span>
+          </button>
+        </div>
         <div id="results-list" class="results-list" aria-live="polite"></div>
       </section>
     </div>

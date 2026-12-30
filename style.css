@@ -1279,7 +1279,6 @@ select:focus {
   min-width: 0;
   min-inline-size: 0;
   contain: layout paint;
-  contain: inline-size layout paint;
   overflow-x: auto;
   overflow-y: hidden;
   margin: 0;
@@ -1407,10 +1406,6 @@ select:focus {
   border: 1px solid var(--line-strong);
   border-radius: 0 var(--radius-lg) var(--radius-lg) var(--radius-lg);
   background: var(--bg-card);
-}
-
-.results-list.is-tabs-overflowing {
-  border-top-right-radius: 0;
 }
 
 .menu-result-card {
@@ -2470,4 +2465,110 @@ select:focus {
     font-size: 12px;
   }
 
+}
+
+.new-menu-button {
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  transition: var(--transition-smooth);
+}
+
+.new-menu-button:hover:not(:disabled),
+.new-menu-button:focus-visible {
+  outline: none;
+  background: var(--primary-light);
+}
+
+.results-tabs-row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.results-tabs-row[hidden] {
+  display: none;
+}
+
+.results-tabs-row #results-tabs {
+  flex: 1 1 0%;
+  width: auto;
+  inline-size: auto;
+  min-width: 0;
+}
+
+.results-tabs-row #results-tabs.has-overflow-right {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%);
+}
+
+.results-list.is-tabs-overflowing:not(.has-share-tab) {
+  border-top-right-radius: 0;
+}
+
+.share-results-button {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 40px;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+  transition: var(--transition-smooth);
+}
+
+.share-results-button .material-symbols-outlined {
+  font-size: 20px;
+  font-variation-settings: "FILL" 0, "wght" 500, "GRAD" 0, "opsz" 20;
+}
+
+.share-results-button:hover:not(:disabled),
+.share-results-button:focus-visible,
+.share-results-button:active:not(:disabled) {
+  outline: none;
+  background: transparent;
+  color: var(--primary-color);
+}
+
+.share-results-button.is-success {
+  background: transparent;
+  color: var(--secondary-color);
+}
+
+body.is-shared-mode .setup-strip {
+  margin-bottom: 6px;
+}
+
+body.is-shared-mode .select-chip {
+  cursor: default;
+  padding-right: 14px;
+}
+
+body.is-shared-mode .chip-select-control::after {
+  display: none;
+}
+
+body.is-shared-mode .chip-select-control select {
+  padding-right: 0;
+  cursor: default;
+}
+
+body.is-shared-mode .chip-select-control select:disabled {
+  opacity: 1;
+  color: var(--primary-color);
+  -webkit-text-fill-color: var(--primary-color);
+}
+
+body.is-shared-mode #upload-surface,
+body.is-shared-mode #oversize-panel,
+body.is-shared-mode #order-bar {
+  display: none;
 }

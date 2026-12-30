@@ -8,6 +8,8 @@ const API_KEY_HASH_PARAM = "key";
 const MODEL_STORAGE_KEY = "menuTranslator.geminiModel";
 const TARGET_LANGUAGE_STORAGE_KEY = "menuTranslator.targetLanguage";
 const SWIPE_HINT_STORAGE_KEY = "menuTranslator.swipeHintSeen";
+const SHARED_MENU_HASH_PREFIX = "#m=";
+const SHARED_MENU_VERSION = 1;
 const PHOTO_STORAGE_DB_NAME = "menual.photos";
 const PHOTO_STORAGE_DB_VERSION = 1;
 const PHOTO_STORAGE_STORE_NAME = "snapshots";
@@ -196,6 +198,7 @@ const state = {
   },
   copyResetTimer: 0,
   orderCopyResetTimer: 0,
+  shareResetTimer: 0,
   photoSaveTimer: 0,
   photoSavePromise: Promise.resolve(),
   activeSwipe: null,
@@ -203,6 +206,12 @@ const state = {
   swipeHintObserver: null,
   renderedResultsKey: "",
   renderedResultsRef: null,
+  isSharedMode: false,
+  shareUrl: "",
+  shareSourceIds: [],
+  shareSourceRefs: [],
+  shareUrlPromise: null,
+  shareBuildToken: 0,
   lastPayloadEstimate: 0,
   isBusy: false,
   isRestoringPhotos: false,
@@ -220,6 +229,7 @@ const elements = {
   apiKeyButton: document.querySelector("#api-key-button"),
   apiKeyState: document.querySelector("#api-key-state"),
   apiKeyCheck: document.querySelector("#api-key-check"),
+  newMenuButton: document.querySelector("#new-menu-button"),
   targetLanguage: document.querySelector("#target-language"),
   imageInput: document.querySelector("#image-input"),
   uploadSurface: document.querySelector("#upload-surface"),
@@ -237,7 +247,9 @@ const elements = {
   statusMessage: document.querySelector("#status-message"),
   progressBar: document.querySelector("#progress-bar"),
   progressFill: document.querySelector("#progress-fill"),
+  resultsTabsRow: document.querySelector("#results-tabs-row"),
   resultsTabs: document.querySelector("#results-tabs"),
+  shareButton: document.querySelector("#share-button"),
   resultsList: document.querySelector("#results-list"),
   resultsSection: document.querySelector("#results-section"),
   copyButton: document.querySelector("#copy-button"),
@@ -283,11 +295,17 @@ const elements = {
 
 init();
 
-function init() {
+async function init() {
   populateLanguageSelect();
   elements.apiKey.value = getInitialApiKey();
   updateApiKeyState();
   attachEvents();
+
+  if (hasSharedMenuHash()) {
+    await loadSharedMenuFromHash({ fromHashChange: false });
+    return;
+  }
+
   renderFiles();
   renderResults();
   renderCart();
@@ -335,6 +353,8 @@ function attachEvents() {
   preventDoubleTapZoom();
 
   elements.apiKeyButton.addEventListener("click", openKeyModal);
+  elements.newMenuButton.addEventListener("click", exitSharedMode);
+  elements.shareButton.addEventListener("click", handleShareClick);
   elements.keyModalClose.addEventListener("click", closeKeyModal);
   elements.keyModal.addEventListener("click", (event) => {
     if (event.target === elements.keyModal) {
@@ -345,7 +365,7 @@ function attachEvents() {
   elements.keyModalInput.addEventListener("pointerdown", selectKeyModalInputOnPointer);
   elements.keyModalClear.addEventListener("click", clearApiKeyFromModal);
   elements.modelChoiceField.addEventListener("click", toggleKeyModalModelChoice);
-  window.addEventListener("hashchange", syncApiKeyFromHash);
+  window.addEventListener("hashchange", handleHashChange);
   elements.imageInput.addEventListener("change", (event) => {
     addFiles(Array.from(event.target.files || []));
     elements.imageInput.value = "";
@@ -372,6 +392,10 @@ function attachEvents() {
 
   elements.form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (state.isSharedMode) {
+      return;
+    }
+
     if (state.files.length === 0) {
       elements.imageInput.click();
       return;
@@ -393,6 +417,10 @@ function attachEvents() {
   });
 
   elements.clearButton.addEventListener("click", () => {
+    if (state.isSharedMode) {
+      return;
+    }
+
     revokePreviewUrls(state.files);
     state.files = [];
     state.results = [];
@@ -500,6 +528,7 @@ function attachEvents() {
   elements.imageViewerViewport.addEventListener("pointercancel", endImageViewerDrag);
   window.addEventListener("orientationchange", handleImageViewerOrientationChange);
   window.addEventListener("resize", updateResultTabsOverflowState);
+  elements.resultsTabs.addEventListener("scroll", updateResultTabsOverflowState, { passive: true });
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !elements.noteOverlay.hidden) {
@@ -525,6 +554,10 @@ function attachEvents() {
 }
 
 function addFiles(files) {
+  if (state.isSharedMode) {
+    return;
+  }
+
   const accepted = [];
   const rejected = [];
 
@@ -574,6 +607,14 @@ function addFiles(files) {
 }
 
 function renderFiles() {
+  if (state.isSharedMode) {
+    elements.fileList.innerHTML = "";
+    elements.fileList.hidden = true;
+    elements.photoMetaRow.hidden = true;
+    elements.uploadSurface.classList.remove("is-empty");
+    return;
+  }
+
   elements.fileList.innerHTML = "";
   elements.fileList.hidden = state.files.length === 0;
   elements.uploadSurface.classList.toggle("is-empty", state.files.length === 0);
@@ -765,6 +806,10 @@ function selectImage(id) {
 }
 
 function openImageViewer(id) {
+  if (state.isSharedMode) {
+    return;
+  }
+
   const entry = state.files.find((fileEntry) => fileEntry.id === id);
   if (!entry) {
     return;
@@ -1300,7 +1345,7 @@ function normalizeRestoredPhotoFile(value, name, type) {
 }
 
 function scheduleUploadedPhotosSave() {
-  if (state.isRestoringPhotos) {
+  if (state.isRestoringPhotos || state.isSharedMode) {
     return;
   }
 
@@ -1315,7 +1360,7 @@ function scheduleUploadedPhotosSave() {
 }
 
 function saveUploadedPhotos() {
-  if (state.isRestoringPhotos) {
+  if (state.isRestoringPhotos || state.isSharedMode) {
     return Promise.resolve();
   }
 
@@ -1329,6 +1374,10 @@ function saveUploadedPhotos() {
 }
 
 function flushUploadedPhotosBeforeUnload() {
+  if (state.isSharedMode) {
+    return;
+  }
+
   writeUploadedPhotoSessionSnapshotSync();
   saveUploadedPhotos();
   saveProcessedResults();
@@ -1366,6 +1415,10 @@ async function saveUploadedPhotosNow() {
 }
 
 function clearUploadedPhotoSnapshot() {
+  if (state.isSharedMode) {
+    return;
+  }
+
   if (state.photoSaveTimer) {
     window.clearTimeout(state.photoSaveTimer);
     state.photoSaveTimer = 0;
@@ -1561,7 +1614,7 @@ function serializeProcessedResultEntry(entry) {
 }
 
 async function saveProcessedResults() {
-  if (state.isRestoringPhotos) {
+  if (state.isRestoringPhotos || state.isSharedMode) {
     return;
   }
 
@@ -1703,7 +1756,7 @@ function serializeCartSnapshotItem(item) {
 }
 
 async function saveCartSnapshot() {
-  if (state.isRestoringPhotos) {
+  if (state.isRestoringPhotos || state.isSharedMode) {
     return;
   }
 
@@ -1944,8 +1997,17 @@ function getImageMeta(entry) {
 }
 
 function renderResults() {
-  elements.copyButton.disabled = !hasAnyResults();
+  const hasResults = hasAnyResults();
+  elements.copyButton.disabled = !hasResults;
   elements.resultsSection.hidden = state.files.length === 0;
+  elements.resultsTabsRow.hidden = state.files.length === 0;
+  elements.shareButton.hidden = !hasResults;
+  elements.resultsList.classList.toggle("has-share-tab", hasResults);
+  elements.shareButton.disabled = !state.isSharedMode && state.isBusy;
+
+  if (!state.isSharedMode) {
+    prepareShareUrl();
+  }
 
   if (elements.resultsSection.hidden) {
     disconnectSwipeHintObserver();
@@ -2002,6 +2064,7 @@ function renderResults() {
 
   const fragment = document.createDocumentFragment();
   const shouldPeekFirstCard =
+    !state.isSharedMode &&
     !state.swipeHintShown &&
     !hasSeenSwipeHint() &&
     !prefersReducedMotion() &&
@@ -2009,9 +2072,9 @@ function renderResults() {
 
   activeEntry.results.forEach((item, index) => {
     const imageId = activeEntry.id;
-    const cartItem = getCartItem(item, imageId);
+    const cartItem = state.isSharedMode ? null : getCartItem(item, imageId);
     const card = document.createElement("article");
-    card.className = `menu-result-card${cartItem ? " is-in-order" : ""}`;
+    card.className = `menu-result-card${state.isSharedMode ? " is-readonly" : ""}${cartItem ? " is-in-order" : ""}`;
     card.tabIndex = 0;
     card.setAttribute("role", "button");
     card.setAttribute("aria-label", `Open original text for ${item.originalText || item.translatedText || "this menu item"}`);
@@ -2029,10 +2092,14 @@ function renderResults() {
         openResultDetail(item);
       }
     });
-    attachResultSwipe(card, item, imageId);
 
-    const removeIndicator = createSwipeIndicator("remove_shopping_cart", "result-swipe-indicator is-remove");
-    const addIndicator = createSwipeIndicator("add_shopping_cart", "result-swipe-indicator is-add");
+    if (!state.isSharedMode) {
+      attachResultSwipe(card, item, imageId);
+      const removeIndicator = createSwipeIndicator("remove_shopping_cart", "result-swipe-indicator is-remove");
+      const addIndicator = createSwipeIndicator("add_shopping_cart", "result-swipe-indicator is-add");
+      card.append(removeIndicator, addIndicator);
+    }
+
     const content = document.createElement("div");
     content.className = "menu-result-content";
 
@@ -2097,7 +2164,7 @@ function renderResults() {
     }
 
     content.append(textStack, side);
-    card.append(removeIndicator, addIndicator, content);
+    card.append(content);
     fragment.append(card);
   });
 
@@ -2125,27 +2192,30 @@ function renderChromeTabs() {
     tab.setAttribute("aria-controls", "results-list");
     tab.addEventListener("click", () => selectImage(entry.id));
 
-    const status = document.createElement("span");
-    status.className = "chrome-tab-status";
-    status.setAttribute("aria-hidden", "true");
-    const statusIconName = getImageStatusIconName(entry.status);
-    if (statusIconName) {
-      const icon = document.createElement("span");
-      icon.className = "material-symbols-outlined";
-      icon.setAttribute("aria-hidden", "true");
-      icon.textContent = statusIconName;
-      status.append(icon);
+    if (!state.isSharedMode) {
+      const status = document.createElement("span");
+      status.className = "chrome-tab-status";
+      status.setAttribute("aria-hidden", "true");
+      const statusIconName = getImageStatusIconName(entry.status);
+      if (statusIconName) {
+        const icon = document.createElement("span");
+        icon.className = "material-symbols-outlined";
+        icon.setAttribute("aria-hidden", "true");
+        icon.textContent = statusIconName;
+        status.append(icon);
+      }
+      tab.append(status);
     }
 
     const label = document.createElement("span");
     label.className = "chrome-tab-label";
-    label.textContent = `Image ${index + 1}`;
+    label.textContent = state.isSharedMode ? `Page ${index + 1}` : `Image ${index + 1}`;
 
     const count = document.createElement("span");
     count.className = "chrome-tab-count";
     count.textContent = entry.status === "done" ? String(entry.results.length) : "";
 
-    tab.append(status, label, count);
+    tab.append(label, count);
     fragment.append(tab);
   });
 
@@ -2162,8 +2232,12 @@ function updateResultTabsOverflowState() {
       return;
     }
 
+    const hasShare = !elements.shareButton.hidden;
     const overflows = tabs.scrollWidth > tabs.clientWidth + 1;
+    const hasOverflowRight = hasShare && tabs.scrollWidth - tabs.clientWidth - tabs.scrollLeft > 1;
+
     elements.resultsList.classList.toggle("is-tabs-overflowing", overflows);
+    tabs.classList.toggle("has-overflow-right", hasOverflowRight);
   });
 }
 
@@ -2504,12 +2578,15 @@ function getActiveResultsRenderKey(activeEntry) {
     return "none";
   }
 
-  const cartKey = state.cart
-    .filter((item) => item.imageId === activeEntry.id)
-    .map((item) => `${item.itemKey}:${item.quantity}`)
-    .join("|");
+  const cartKey = state.isSharedMode
+    ? ""
+    : state.cart
+      .filter((item) => item.imageId === activeEntry.id)
+      .map((item) => `${item.itemKey}:${item.quantity}`)
+      .join("|");
 
   return [
+    state.isSharedMode ? "shared" : "local",
     activeEntry.id,
     activeEntry.status,
     activeEntry.processingModelLabel || "",
@@ -2948,10 +3025,10 @@ function formatCartNumber(amount, decimals, decimalSeparator, thousandsSeparator
 }
 
 function renderCart() {
-  const itemCount = getCartItemCount();
+  const itemCount = state.isSharedMode ? 0 : getCartItemCount();
   const itemCountText = `${itemCount} item${itemCount === 1 ? "" : "s"}`;
-  const shouldShowOrderBar = hasActiveResultItems() || itemCount > 0;
-  const total = calculateCartTotal();
+  const shouldShowOrderBar = !state.isSharedMode && (hasActiveResultItems() || itemCount > 0);
+  const total = state.isSharedMode ? null : calculateCartTotal();
   const totalText = total ? formatCartAmount(total) : "";
   const orderBarText = itemCount > 0 && totalText ? `${itemCountText} • ${totalText}` : itemCount > 0 ? itemCountText : "Swipe";
 
@@ -3084,6 +3161,10 @@ function createQuantityButton(iconName, label, onClick) {
 }
 
 function openOrderModal() {
+  if (state.isSharedMode) {
+    return;
+  }
+
   renderCart();
   elements.orderModal.hidden = false;
   elements.orderModalClose.focus();
@@ -3391,6 +3472,10 @@ function promptForApiKey() {
 }
 
 function openKeyModal() {
+  if (state.isSharedMode) {
+    return;
+  }
+
   elements.keyModalInput.value = elements.apiKey.value;
   updateKeyModalModelChoice();
   elements.keyModal.hidden = false;
@@ -3489,7 +3574,7 @@ function updateKeyModalModelChoice() {
 }
 
 async function analyzeImages({ entries, forceCompress }) {
-  if (state.isBusy) {
+  if (state.isBusy || state.isSharedMode) {
     return;
   }
 
@@ -3793,15 +3878,7 @@ function parseGeminiItems(payload) {
     throw new Error("Gemini returned invalid JSON.");
   }
 
-  if (!data || !Array.isArray(data.items)) {
-    throw new Error("Gemini returned JSON without an items array.");
-  }
-
-  return {
-    items: data.items.map(normalizeItem).filter((item) => item.translatedText || item.originalText),
-    currency: stringifyField(data.currency),
-    locale: stringifyField(data.locale),
-  };
+  return parseMenuData(data);
 }
 
 function normalizeItem(item) {
@@ -3851,6 +3928,11 @@ function updatePayloadMeter() {
 }
 
 function updateOversizePanel() {
+  if (state.isSharedMode) {
+    elements.oversizePanel.hidden = true;
+    return;
+  }
+
   const oversizedEntries = state.files.filter(isEntryOversized);
 
   if (state.files.length === 0 || oversizedEntries.length === 0) {
@@ -4108,7 +4190,7 @@ function setBusy(isBusy) {
   elements.clearButton.disabled = isBusy;
   elements.apiKey.disabled = isBusy;
   elements.apiKeyButton.disabled = isBusy;
-  elements.targetLanguage.disabled = isBusy;
+  elements.targetLanguage.disabled = isBusy || state.isSharedMode;
   elements.imageInput.disabled = isBusy;
   elements.progressBar.hidden = !isBusy;
 
@@ -4312,4 +4394,487 @@ function formatBytes(bytes) {
   const value = bytes / 1024 ** index;
   const precision = value >= 10 || index === 0 ? 0 : 1;
   return `${value.toFixed(precision)} ${units[index]}`;
+}
+
+function parseMenuData(data) {
+  if (!data || !Array.isArray(data.items)) {
+    throw new Error("Menu JSON does not contain an items array.");
+  }
+
+  return {
+    items: data.items
+      .filter((item) => item && typeof item === "object" && !Array.isArray(item))
+      .map(normalizeItem)
+      .filter((item) => item.translatedText || item.originalText),
+    currency: stringifyField(data.currency),
+    locale: stringifyField(data.locale),
+  };
+}
+
+function hasSharedMenuHash(hash = window.location.hash) {
+  return String(hash || "").startsWith(SHARED_MENU_HASH_PREFIX);
+}
+
+function handleHashChange() {
+  syncApiKeyFromHash();
+
+  if (hasSharedMenuHash()) {
+    loadSharedMenuFromHash({ fromHashChange: true });
+  }
+}
+
+async function saveLocalSnapshotBeforeSwitch() {
+  if (state.isRestoringPhotos || state.isSharedMode) {
+    return;
+  }
+
+  writeUploadedPhotoSessionSnapshotSync();
+  await Promise.allSettled([
+    saveUploadedPhotos(),
+    saveProcessedResults(),
+    saveCartSnapshot(),
+  ]);
+}
+
+async function loadSharedMenuFromHash({ fromHashChange = false } = {}) {
+  const hash = window.location.hash;
+
+  if (!hasSharedMenuHash(hash)) {
+    return;
+  }
+
+  try {
+    const { tabs, skippedCount, lang } = await decodeSharedMenuHash(hash);
+
+    if (fromHashChange && !state.isSharedMode && state.files.length > 0) {
+      await saveLocalSnapshotBeforeSwitch();
+    }
+
+    enterSharedMode(tabs, hash, lang);
+
+    if (skippedCount > 0) {
+      setStatus(`Shared menu opened (${skippedCount} invalid item${skippedCount === 1 ? "" : "s"} skipped).`, "error");
+    } else {
+      setStatus("");
+    }
+  } catch (error) {
+    const message = error?.message || "Shared menu link could not be read.";
+
+    if (!fromHashChange && !state.isSharedMode) {
+      renderFiles();
+      renderResults();
+      renderCart();
+      updateOversizePanel();
+      await restoreUploadedPhotos();
+    }
+
+    setStatus(message, "error");
+    await showAppAlert("Could not open shared menu", message);
+  }
+}
+
+function enterSharedMode(tabs, hash, lang = "") {
+  revokePreviewUrls(state.files);
+  disconnectSwipeHintObserver();
+  closeOrderModal();
+  closeImageViewer();
+  closeKeyModal();
+  resetShareCache();
+
+  state.isSharedMode = true;
+  state.files = tabs.map((tab, index) => ({
+    id: `shared-${index}`,
+    file: null,
+    name: `Page ${index + 1}`,
+    type: "",
+    originalSize: 0,
+    workingFile: null,
+    previewUrl: "",
+    status: "done",
+    results: tab.items,
+    currency: tab.currency,
+    locale: tab.locale,
+    error: "",
+    shouldSuggestCompression: false,
+    compressionSuggestionShown: true,
+    wasCompressed: false,
+    processingModelLabel: "",
+  }));
+  state.cart = [];
+  state.activeImageId = state.files[0]?.id || "";
+  state.renderedResultsKey = "";
+  state.renderedResultsRef = null;
+  state.shareUrl = `${window.location.origin}${window.location.pathname}${window.location.search}${hash}`;
+  updateFlatResults();
+
+  syncSharedModeUi();
+  setReadonlyTargetLanguage(lang);
+  renderFiles();
+  renderResults();
+  renderCart();
+  updateOversizePanel();
+}
+
+async function exitSharedMode() {
+  if (!state.isSharedMode) {
+    return;
+  }
+
+  const nextUrl = `${window.location.pathname}${window.location.search}`;
+  window.history.replaceState(null, "", nextUrl);
+
+  state.isSharedMode = false;
+  state.files = [];
+  state.results = [];
+  state.cart = [];
+  state.activeImageId = "";
+  state.renderedResultsKey = "";
+  state.renderedResultsRef = null;
+  resetShareCache();
+
+  syncSharedModeUi();
+  clearReadonlyTargetLanguage();
+  setStatus("");
+  renderFiles();
+  renderResults();
+  renderCart();
+  updateOversizePanel();
+  await restoreUploadedPhotos();
+}
+
+function syncSharedModeUi() {
+  const isShared = state.isSharedMode;
+  document.body.classList.toggle("is-shared-mode", isShared);
+  elements.apiKeyButton.hidden = isShared;
+  elements.newMenuButton.hidden = !isShared;
+  elements.uploadSurface.hidden = isShared;
+  elements.targetLanguage.disabled = isShared;
+}
+
+function serializeShareMenuItem(item) {
+  const serialized = {};
+  const originalText = stringifyField(item?.originalText);
+  const translatedText = stringifyField(item?.translatedText);
+  const price = stringifyField(item?.price);
+  const priceDisplay = stringifyField(item?.priceDisplay);
+  const note = stringifyField(item?.note);
+
+  if (originalText) {
+    serialized.originalText = originalText;
+  }
+
+  if (translatedText) {
+    serialized.translatedText = translatedText;
+  }
+
+  if (priceDisplay) {
+    serialized.priceDisplay = priceDisplay;
+  }
+
+  // Keep OCR price only when it differs from priceDisplay (or priceDisplay is empty)
+  // so the note popup's original price row works without duplicating identical values.
+  if (price && (!priceDisplay || normalizeCopyText(price) !== normalizeCopyText(priceDisplay))) {
+    serialized.price = price;
+  }
+
+  if (note) {
+    serialized.note = note;
+  }
+
+  return serialized;
+}
+
+async function buildSharedMenuUrl(doneEntries) {
+  const payload = {
+    v: SHARED_MENU_VERSION,
+    lang: elements.targetLanguage.value,
+    tabs: doneEntries.map((entry) => ({
+      items: entry.results.map(serializeShareMenuItem),
+    })),
+  };
+  const jsonBytes = new TextEncoder().encode(JSON.stringify(payload));
+  const compressedBytes = await compressBytesGzip(jsonBytes);
+  const encoded = bytesToBase64Url(compressedBytes);
+  return `${window.location.origin}${window.location.pathname}${window.location.search}${SHARED_MENU_HASH_PREFIX}${SHARED_MENU_VERSION}.${encoded}`;
+}
+
+function resetShareCache() {
+  state.shareBuildToken += 1;
+  state.shareUrl = "";
+  state.shareSourceIds = [];
+  state.shareSourceRefs = [];
+  state.shareUrlPromise = null;
+}
+
+function doesShareCacheMatch(entries) {
+  if (entries.length !== state.shareSourceRefs.length) {
+    return false;
+  }
+
+  return entries.every((entry, index) => {
+    return (
+      entry.id === state.shareSourceIds[index] &&
+      entry.results === state.shareSourceRefs[index]
+    );
+  });
+}
+
+function prepareShareUrl() {
+  if (state.isSharedMode) {
+    state.shareUrl = window.location.href;
+    state.shareUrlPromise = Promise.resolve(state.shareUrl);
+    return state.shareUrlPromise;
+  }
+
+  const doneEntries = state.files.filter((entry) => entry.status === "done" && entry.results.length > 0);
+
+  if (doneEntries.length === 0) {
+    resetShareCache();
+    return Promise.resolve("");
+  }
+
+  if (doesShareCacheMatch(doneEntries)) {
+    return state.shareUrlPromise || Promise.resolve(state.shareUrl);
+  }
+
+  state.shareBuildToken += 1;
+  const token = state.shareBuildToken;
+  state.shareSourceIds = doneEntries.map((entry) => entry.id);
+  state.shareSourceRefs = doneEntries.map((entry) => entry.results);
+  state.shareUrl = "";
+
+  const promise = buildSharedMenuUrl(doneEntries)
+    .then((url) => {
+      if (state.shareBuildToken !== token) {
+        return "";
+      }
+
+      state.shareUrl = url;
+      return url;
+    })
+    .catch((error) => {
+      if (state.shareBuildToken === token) {
+        state.shareUrl = "";
+        state.shareSourceIds = [];
+        state.shareSourceRefs = [];
+        state.shareUrlPromise = null;
+        console.warn("Could not prepare share URL.", error);
+      }
+      return "";
+    });
+
+  state.shareUrlPromise = promise;
+  return promise;
+}
+
+async function ensureShareUrl() {
+  const url = await prepareShareUrl();
+
+  if (!url) {
+    setStatus("This browser could not create a share link.", "error");
+  }
+
+  return url;
+}
+
+async function handleShareClick() {
+  if (!hasAnyResults()) {
+    return;
+  }
+
+  let shareUrl = state.shareUrl;
+  let awaited = false;
+
+  if (!shareUrl) {
+    awaited = true;
+    shareUrl = await ensureShareUrl();
+  }
+
+  if (!shareUrl) {
+    return;
+  }
+
+  if (typeof navigator.share === "function") {
+    try {
+      await navigator.share({
+        title: "Menual",
+        url: shareUrl,
+      });
+      return;
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        return;
+      }
+
+      if (!awaited && error?.name !== "NotAllowedError") {
+        console.warn("Could not open native share sheet.", error);
+      }
+    }
+  }
+
+  try {
+    await navigator.clipboard.writeText(shareUrl);
+    setShareButtonSuccess();
+    setStatus("Share link copied.", "success");
+  } catch {
+    setStatus("Could not share or copy link. Please try again.", "error");
+  }
+}
+
+function setShareButtonSuccess() {
+  const icon = elements.shareButton?.querySelector(".material-symbols-outlined");
+
+  if (!icon) {
+    return;
+  }
+
+  window.clearTimeout(state.shareResetTimer);
+  icon.textContent = "check";
+  elements.shareButton.classList.add("is-success");
+
+  state.shareResetTimer = window.setTimeout(() => {
+    icon.textContent = "share";
+    elements.shareButton.classList.remove("is-success");
+  }, 1100);
+}
+
+async function decodeSharedMenuHash(hash) {
+  const rawHash = String(hash || "");
+
+  if (!rawHash.startsWith(SHARED_MENU_HASH_PREFIX)) {
+    throw new Error("Shared menu link format is invalid.");
+  }
+
+  const value = rawHash.slice(SHARED_MENU_HASH_PREFIX.length);
+  const dotIndex = value.indexOf(".");
+
+  if (dotIndex <= 0) {
+    throw new Error("Shared menu link is missing a version.");
+  }
+
+  const version = value.slice(0, dotIndex);
+  const encodedPayload = value.slice(dotIndex + 1);
+
+  if (version !== String(SHARED_MENU_VERSION)) {
+    throw new Error(`Unsupported shared menu version: ${version}.`);
+  }
+
+  let jsonText;
+  try {
+    const compressedBytes = base64UrlToBytes(encodedPayload);
+    const jsonBytes = await decompressBytesGzip(compressedBytes);
+    jsonText = new TextDecoder("utf-8", { fatal: true }).decode(jsonBytes);
+  } catch {
+    throw new Error("Shared menu link is incomplete or corrupted.");
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(jsonText);
+  } catch {
+    throw new Error("Shared menu data is not valid JSON.");
+  }
+
+  if (!payload || payload.v !== SHARED_MENU_VERSION || !Array.isArray(payload.tabs)) {
+    throw new Error("Shared menu data format is invalid.");
+  }
+
+  const tabs = [];
+  let skippedCount = 0;
+
+  payload.tabs.forEach((tab) => {
+    try {
+      const parsed = parseMenuData(tab);
+      if (parsed.items.length === 0) {
+        skippedCount += 1;
+        return;
+      }
+
+      skippedCount += Math.max(0, tab.items.length - parsed.items.length);
+      tabs.push(parsed);
+    } catch {
+      skippedCount += 1;
+    }
+  });
+
+  if (tabs.length === 0) {
+    throw new Error("Shared menu link contains no valid items.");
+  }
+
+  const lang =
+    typeof payload.lang === "string" && Object.hasOwn(TARGET_LANGUAGE_BY_CODE, payload.lang)
+      ? payload.lang
+      : "";
+
+  return { tabs, skippedCount, lang };
+}
+
+async function compressBytesGzip(bytes) {
+  if (typeof CompressionStream !== "function") {
+    throw new Error("This browser does not support menu sharing.");
+  }
+
+  const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"));
+  const buffer = await new Response(stream).arrayBuffer();
+  return new Uint8Array(buffer);
+}
+
+async function decompressBytesGzip(bytes) {
+  if (typeof DecompressionStream !== "function") {
+    throw new Error("This browser cannot open shared menu links.");
+  }
+
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const buffer = await new Response(stream).arrayBuffer();
+  return new Uint8Array(buffer);
+}
+
+function bytesToBase64Url(bytes) {
+  const chunkSize = 0x8000;
+  let binary = "";
+
+  for (let index = 0; index < bytes.length; index += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + chunkSize));
+  }
+
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64UrlToBytes(value) {
+  if (!value || !/^[A-Za-z0-9_-]+$/.test(value) || value.length % 4 === 1) {
+    throw new Error("Shared menu link is corrupted.");
+  }
+
+  const paddingLength = (4 - (value.length % 4)) % 4;
+  const base64 = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat(paddingLength);
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+
+  return bytes;
+}
+
+function setReadonlyTargetLanguage(langCode) {
+  const select = elements.targetLanguage;
+  select.querySelector("[data-shared-placeholder]")?.remove();
+
+  if (langCode && Object.hasOwn(TARGET_LANGUAGE_BY_CODE, langCode)) {
+    select.value = langCode;
+    return;
+  }
+
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "—";
+  placeholder.dataset.sharedPlaceholder = "true";
+  select.append(placeholder);
+  select.value = "";
+}
+
+function clearReadonlyTargetLanguage() {
+  elements.targetLanguage.querySelector("[data-shared-placeholder]")?.remove();
+  elements.targetLanguage.value = getSelectedTargetLanguage();
 }
